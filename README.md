@@ -1,1 +1,1 @@
-# Select-Configurations-for-Ikemen-GO-
+# Select-Configurations-for-Ikemen-GO
