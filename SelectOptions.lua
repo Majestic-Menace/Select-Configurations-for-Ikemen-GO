@@ -188,15 +188,9 @@ S.nativeNormalizeLC = true
 S.inPreview = false
 S.lcDone = {}
 S.readOnlyPanel = false
--- >>> TEMP BOOT DEBUG <<<
-S.bootDebug = true
-local function f_bootLog(msg)
-    if not S.bootDebug or io == nil or io.open == nil then return end
-    local ok, f = pcall(io.open, "select_boot_debug.log", "a")
-    if ok and f ~= nil then pcall(function() f:write(tostring(msg), "\n") f:close() end) end
-end
-rawset(_G, "selectBootLog", f_bootLog)
--- <<< TEMP BOOT DEBUG <<<
+-- Diagnostic logging disabled (no files generated).
+local function f_bootLog(msg) end
+rawset(_G, "selectBootLog", function(msg) end)
 -- Universal factory values: baseline for every preset, used by Restore Defaults.
 -- Kept in Lua so presets never inherit whatever was last written to system.def.
 S.DEFAULT_CFG = {
@@ -2354,16 +2348,7 @@ end
 -- it runs only when a style is (re)loaded, never per frame, and it is the only
 -- way to see why the panel stopped offering a style (a style that fails to
 -- load is silently dropped from the list and the game falls back to classic).
-local DEBUG_STYLE_LOAD_LOG = false
-local function f_logStyleLoad(name, state, detail)
-    if not DEBUG_STYLE_LOAD_LOG then return end
-    if io == nil or io.open == nil then return end
-    local f = io.open("select_slide_debug.log", "a")
-    if f == nil then return end
-    f:write("STYLE LOAD " .. tostring(name) .. " " .. tostring(state) .. " " .. tostring(detail or "")
-        .. " installedStyle=" .. tostring(activeStyle) .. "\n")
-    f:close()
-end
+local function f_logStyleLoad(name, state, detail) end
 
 local function f_loadStyle(name, path, section)
     local rec = {name = name, label = string.upper(name), path = path, ok = false}
@@ -10684,19 +10669,7 @@ if enableCharacterSelect == true then
 		-- was the ~20ms reading in select_slide_debug.log and the visible
 		-- overlap (shared anim handles fighting across the two passes).
 			
-		if profT0 ~= nil then
-			profAcc = profAcc + (os.clock() - profT0)
-			profFrames = profFrames + 1
-			if profFrames >= 120 then
-				local fh = io.open("select_slide_debug.log", "a")
-				if fh ~= nil then
-					fh:write(string.format("CAROUSEL DRAW proj=%s avg=%.3f ms over %d frames\n",
-						tostring(proj), profAcc / profFrames * 1000, profFrames))
-					fh:close()
-				end
-				profAcc, profFrames = 0, 0
-			end
-		end
+
 		carKeep.sig = sig
 		carKeep.list = drawList
 		return drawList
@@ -11120,21 +11093,8 @@ numberOfRows = 0
 -- per-side scroll window: the first visible row and column
 local slideView = {{top = 0, left = 0}, {top = 0, left = 0}}
 
---; Diagnostic file logging -- OFF by default (disk open/write/close on the
---; select screen was a measurable hitch with Cell Projection ON).
-local SLIDE_LOG_ENABLED = false
-local SLIDE_LOG = "select_slide_debug.log"
-local slideDbgOpen = false
-local slideDbgFrame = 0
-local function slog(msg)
-	if not SLIDE_LOG_ENABLED then return end
-	if io == nil or io.open == nil then return end
-	local f = io.open(SLIDE_LOG, slideDbgOpen and "a" or "w")
-	if f == nil then return end
-	slideDbgOpen = true
-	f:write(tostring(msg) .. "\n")
-	f:close()
-end
+--; Diagnostic file logging -- disabled.
+local function slog(msg) end
 
 -- the engine's own resolvers, kept aside because start.f_selGrid becomes the
 -- dense-cell wrapper the select screen calls.  The panel hands the pristine
@@ -13298,7 +13258,7 @@ slog(string.format("LOAD style=%s rows=%s cols=%s roster=%d grid=%s moveSet=%s",
 -- =====================================================================
 
 -- Debug / diagnostic options (Desativado em uso normal para evitar lag de I/O de logs)
-local DEBUG_STAGE_CAROUSEL   = true -- Print verbose carousel debug messages
+local DEBUG_STAGE_CAROUSEL   = false -- Print verbose carousel debug messages
 local DEBUG_DUMP_FUNCTIONS   = false -- Dump stage/start/random related functions once
 local FORCE_SELECTED_STAGE   = true  -- Force selected stage and block random stage hooks
 local USE_DEBUG_INTERNALS    = true  -- Try to use the Lua debug library to force internal variables
