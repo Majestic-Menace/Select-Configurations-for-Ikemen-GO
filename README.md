@@ -9,6 +9,7 @@ Basically, it allows you to choose between the native, sliding, or carousel-styl
 
 Credits: @orangedolphin is the original creator of Sliding & Carousel modules.  It was his idea that led me to create this module, combining them into one and plus allowing for in-game customization.
 
+
 ![showcase](Ikemen_GO002.png)
 
 ![showcase](Ikemen_GO003.png)
