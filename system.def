@@ -1,0 +1,947 @@
+; ============================================================================
+; SelectOptions - system.def
+; ----------------------------------------------------------------------------
+; Single config file for SelectOptions + embedded style modules.
+; Edit in-game via SELECT OPTIONS, or by hand.
+; ============================================================================
+
+[Select]
+category = chars
+; style / stage.style pick what the game shows AND what the panel previews and
+; edits: the rows below always belong to the style drawn behind the panel.
+style = carousel
+customize.section = players
+stage.style = classic
+stage.customize.section = st_native
+debug = 0
+; Prefer embedded MODULE blocks inside SelectOptions.lua (unified
+; package). These paths are only a fallback if extract fails.
+; The character carousel and sliding modules are embedded inside this file,
+; so no external .lua path is needed.
+; The stage carousel, sliding list and classic block all live inside the stage
+; MODULE block of SelectOptions.lua, so no stage .lua path is needed.
+; (file.stage.sliding is no longer read; kept only for older configs.)
+file.stage.sliding =
+; 1 = keep motif cell.*-N projection / xangle / scale on the grid
+; 0 = strip projection from the draw list (motif itself is never rewritten)
+; Applies to the classic grid and the sliding list.  With it ON, the sliding
+; pane takes the same per-cell spacing/offset (and transforms) from cell.*-N
+; that the engine's own grid uses, so there is no universal gap to set; OFF
+; lays the pane out on the plain cell.size + cell.spacing pitch.
+; Each state owns its own values: YES reads [Native general] / [Native players]
+; and [Sliding p1] / [Sliding p2] / [Sliding general], NO reads the matching
+; "... off" sections.
+cellProjection = 1
+
+; ============================================================================
+; SELECT OPTIONS - MAIN MENU ENTRY
+; ----------------------------------------------------------------------------
+; Where the "SELECT OPTIONS" row appears. Edit it with any text editor:
+; there is no need to touch SelectOptions.lua.
+;
+; 1) THE ITEM LABEL (what shows in the menu)
+; ----------------------------------------------------------------------------
+;   itemname = SELECT OPTIONS
+;
+; 2) WHERE THE ITEM APPEARS
+; ----------------------------------------------------------------------------
+; MAIN                -> last item of the main menu (before EXIT/OPTIONS).
+;                        (default behaviour)
+; FIRST               -> very first item of the main menu.
+; BEFORE:<item>       -> right BEFORE <item> in the main menu.
+;                        (e.g. BEFORE:menuarcade / BEFORE:options)
+; AFTER:<item>        -> right AFTER <item> in the main menu.
+;                        (e.g. AFTER:menuarcade)
+; IN:<submenu>        -> INSIDE the submenu <submenu>, above its BACK entry.
+; IN:<submenu> FIRST  -> inside the submenu, as its FIRST item.
+; IN:<submenu> BEFORE:<child> -> inside the submenu, before that child item.
+; IN:<submenu> AFTER:<child>  -> inside the submenu, after that child item.
+;
+; IMPORTANT: <submenu> is the submenu GROUP name in your screenpack's
+; system.def, NOT the mode name. In the Ikemen1 motif the Arcade submenu is
+; the group "menuarcade" (menu.itemname.menuarcade = ARCADE); "arcade" is
+; just an ITEM inside it (Single Mode), so IN:arcade does NOT work while
+; IN:menuarcade does. Same for <child>: use the inner name (arcade,
+; teamarcade, teamcoop...), the module maps it to the submenu automatically.
+;
+; Parent items with their own handler (arcade, training, options) are normal
+; items, not submenus: only groups without a handler (menuarcade, menuversus,
+; menumission, ...) accept children. For those modes use BEFORE/AFTER instead.
+;
+; An unknown submenu group is ignored (the entry falls back to MAIN) instead
+; of creating an empty submenu.
+;
+; To list the internal item names of your screenpack, use the game console:
+;     for i,k in ipairs(motif.title_info.menu.itemname_order) do print(i,k) end
+;
+; Examples (Ikemen1 motif):
+;   position = IN:menuarcade
+;       ARCADE > SINGLE MODE / TEAM ARCADE / TEAM CO-OP / SELECT OPTIONS / BACK
+;   position = IN:menuarcade FIRST
+;       ARCADE > SELECT OPTIONS / SINGLE MODE / TEAM ARCADE / TEAM CO-OP / BACK
+;   position = IN:menuarcade AFTER:teamarcade
+;       ARCADE > SINGLE MODE / TEAM ARCADE / SELECT OPTIONS / TEAM CO-OP / BACK
+; ----------------------------------------------------------------------------
+customize = classic
+[Select menu]
+itemname = SELECT OPTIONS
+position = MAIN
+category.label = Category:
+style.label = Select screen style:
+section.label = Section:
+
+[Select labels]
+cat.p1 = Player 1
+cat.p2 = Player 2
+cat.players = Players
+cat.cursor = Cursor
+cat.slide = Slide
+cat.spacing = Spacing
+cat.general = Basic
+cat.st_basic = Basic
+cat.st_sliding = Grid
+cat.st_sliding_basic = Basic
+cat.st_native = Basic
+
+; ============================================================================
+; CHARACTER CAROUSEL LAYOUT
+; ============================================================================
+[p1]
+main.pos  = 425, 330
+main.left = 3
+main.right = 3
+; The column of the [Cell Projection] table the cursor sits on -- the column the
+; whole fan is measured from (panel: CAROUSEL > PLAYER 1 > "Projection anchor
+; column").  main.left / main.right now only say how many cells are drawn on each
+; side of the cursor: every row's x carries (projcol - hinge) * (row pitch - cursor
+; row pitch), so while that column was tied to main.left growing the window
+; re-aimed the fan and the tip cells stopped leaning.  2 is the value that matches
+; the Native grid's tilt for this pack.  Missing, it follows main.left, which is
+; what the cross always did.  Projection ON only: a flat cross has no lean to pin,
+; so [p1 off] holds no key for it.
+main.projcol = 1
+; ON (panel: CAROUSEL > PLAYER 1 > "Left/right around flat column"): the hinge of
+; the projection is the column where every row of the cross reaches the same x --
+; read off the [Cell Projection] spacing/offset -- instead of the anchor column
+; main.projcol names.  The cells keep their places either way; only which column
+; comes out straight moves, and with it the tilt every row carries.
+; Projection ON only: a flat cross has no skew to hinge, so [p1 off] holds no key.
+main.center = 0
+down.rows = 4
+down.left = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+down.right = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+up.rows = 5
+up.left = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+up.right = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+name.scale = 1, 1
+cursor.pos.x = 2
+
+[p2]
+main.pos  = 800, 330
+main.left = 3
+main.right = 3
+; same anchor column and hinge switch for the second player (panel: CAROUSEL > PLAYER 2)
+main.projcol = 1
+main.center = 0
+down.rows = 4
+down.left = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+down.right = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+up.rows = 5
+up.left = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+up.right = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+cursor.pos.x = -1
+
+[cursor]
+visible = 1
+slide = 0
+
+[slide]
+time = 12
+allcells = 0
+
+[spacing]
+up = 0, 0
+down = 0, 0
+left = 0, 0
+right = 0, 0
+
+[General]
+portrait.scale = 1
+; The RANDOM cell has its own scale pair (panel: Players > "Random scale X/Y").
+; Same default as portrait.scale above, so it starts out matching the portraits.
+random.scale = 1
+; P1 and P2 each draw their own RANDOM sprite, so the nudge holds one pair per
+; player: P1 X, P1 Y, P2 X, P2 Y (panel: Players > "P1/P2 random position X/Y").
+random.pos = -3, 0, 0, 0
+bg.scale = 1
+portrait.pos = 0, 0
+bend = 1
+cell.size = 24, 24
+spacing = 0
+cursor.scale = 1
+; Carousel only: a line that holds fewer characters than its column count.
+; 1 = fill the remaining slots by repeating the line's own characters,
+; 0 = leave them empty (the extra slots are not drawn).
+fillline = 0
+
+; Cell Projection = 1 (the default) lays this cross out with the screenpack's own
+; per-cell numbers, exactly like the engine's grid builds its slots: a cell sits
+; at  slot * (cell.size + cell.*-N.spacing) + cell.*-N.offset  and carries that
+; cell's scale / xshear / angle / xangle / yangle / projection / focallength.  The
+; rows of [spacing] then only steer the slide animation -- the gap between cells
+; comes from the motif, so a pack that describes one line of its fan per row of
+; cells gets the same arc here.  The lookup is the DRAWN slot (rows from the top
+; of the cross, columns from the anchor, counted with up.rows / main.projcol), not
+; the character's place in the roster: the projection belongs to the spot on
+; screen, so a character moving into the top row takes the top row's angle.  The
+; column is counted from main.projcol (the anchor's column in the projection
+; table), not from main.left: the counts only window the fan, they do not aim it.
+; The cursor wears the projection of the cell it sits on, and [General] bend
+; (default 1) works like "projection.bend" below: it pivots the fan around
+; main.pos, so the selected character looks straight.
+;
+; Cell Projection = 0 uses the six blocks below instead of the ones above, and no
+; cell.*-N key is read at all: the cells are placed by [spacing off] and stay
+; flat.  A key missing from one of them starts from the ON value, so a plain
+; toggle moves nothing until a row is edited with the projection already OFF.
+[p1 off]
+main.pos  = 485, 370
+main.left = 3
+main.right = 3
+down.rows = 5
+down.left = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+down.right = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+up.rows = 5
+up.left = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+up.right = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+cursor.pos.x = 0
+
+[p2 off]
+main.pos  = 785, 370
+main.left = 3
+main.right = 3
+down.rows = 5
+down.left = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+down.right = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+up.rows = 5
+up.left = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+up.right = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
+main.projcol = 0
+cursor.pos.x = 0
+
+[cursor off]
+visible = 1
+slide = 0
+
+[slide off]
+time = 12
+allcells = 1
+
+[spacing off]
+up = 0, 0
+down = 0, 0
+right = 0, 0
+left = 0, 0
+
+; ============================================================================
+; CELL PROJECTION DEFAULTS (SelectOptions)
+; ----------------------------------------------------------------------------
+; These cell.*-N.* keys are read by the engine and exposed to the carousel /
+; sliding / native styles through getCellTransform / getCellSpacing /
+; getCellOffset / getCellSkip / getCellFacing.  They live here so Cell
+; Projection works even when the screenpack's own system.def does not define
+; them.  Edit in-game via SELECT OPTIONS > Cell Projection > YES / NO,
+; or by hand below.
+; ============================================================================
+[Cell Projection]
+; Full copy of the screenpack's cell.*-N table (rows 0..9).  Carousel / sliding
+; / native all look these up by DRAWN row index; with only *-0 and *-1 the lower
+; half of the cross stayed flat and the fan never matched Sliding/Native.
+cell.*-0.xangle = 10
+cell.*-0.projection = perspective
+cell.*-0.focallength = 50
+cell.*-0.spacing = 7.5, 0
+cell.*-0.scale = 0.3, 0.3
+cell.*-0.offset = -11, -46
+cell.*-1.xangle = 10
+cell.*-1.projection = perspective
+cell.*-1.focallength = 50
+cell.*-1.spacing = 8.75, -46
+cell.*-1.scale = 0.315, 0.315
+cell.*-1.offset = -16, 0
+cell.*-2.xangle = 10
+cell.*-2.projection = perspective
+cell.*-2.focallength = 50
+cell.*-2.spacing = 10, -22
+cell.*-2.scale = 0.325, 0.325
+cell.*-2.offset = -21, 0
+cell.*-3.xangle = 10
+cell.*-3.projection = perspective
+cell.*-3.focallength = 50
+cell.*-3.spacing = 11.5, -13.5
+cell.*-3.scale = 0.34, 0.34
+cell.*-3.offset = -27, 0
+cell.*-4.xangle = 10
+cell.*-4.projection = perspective
+cell.*-4.focallength = 50
+cell.*-4.spacing = 13, -8.5
+cell.*-4.scale = 0.355, 0.355
+cell.*-4.offset = -33, 0
+cell.*-5.xangle = 10
+cell.*-5.projection = perspective
+cell.*-5.focallength = 50
+cell.*-5.spacing = 14.5, -5
+cell.*-5.scale = 0.37, 0.37
+cell.*-5.offset = -39, 0
+cell.*-6.xangle = 10
+cell.*-6.projection = perspective
+cell.*-6.focallength = 50
+cell.*-6.spacing = 16.25, -2.2
+cell.*-6.scale = 0.39, 0.39
+cell.*-6.offset = -46, 0
+cell.*-7.xangle = 10
+cell.*-7.projection = perspective
+cell.*-7.focallength = 50
+cell.*-7.spacing = 18.375, 0.3
+cell.*-7.scale = 0.405, 0.405
+cell.*-7.offset = -54, 0
+cell.*-8.xangle = 10
+cell.*-8.projection = perspective
+cell.*-8.focallength = 50
+cell.*-8.spacing = 20.7, 2.7
+cell.*-8.scale = 0.422, 0.422
+cell.*-8.offset = -63, 0
+cell.*-9.xangle = 10
+cell.*-9.projection = perspective
+cell.*-9.focallength = 50
+cell.*-9.spacing = 23, 5
+cell.*-9.scale = 0.46, 0.46
+cell.*-9.offset = -73, 0
+left = -32, 0
+right = 32, 0
+
+[General off]
+; Absolute portrait base for Cell Projection OFF (the module never reads the
+; screenpack's own [Select Info] portrait.scale).  The character's resolution
+; factor still applies on top of it.
+portrait.scale = 0.25, 0.25
+; RANDOM cell base, independent of the portraits (1 = the anim's own size).
+random.scale = 1, 1
+random.pos = 0, 0, 0, 0
+; Absolute background/cursor base too: with Cell Projection OFF the screenpack's
+; own cell.bg.scale / p*.cursor.scale pairs are never read.
+bg.scale = 0.25
+portrait.pos = 0, 0
+bend = 1
+cell.size = 24, 24
+spacing = 4
+cursor.scale = 0.25, 0.25
+; Same key, Cell Projection OFF value (kept independent of [General]).
+fillline = 0
+
+; ============================================================================
+; STAGE CAROUSEL LAYOUT
+; ============================================================================
+[stage]
+main.left = 3
+main.right = 3
+down.rows = 3
+down.left = 3
+down.right = 3
+up.rows = 3
+up.left = 3
+up.right = 3
+spacing.up = 0, -250
+spacing.down = 0, 250
+spacing.left = -500, 0
+spacing.right = 500, 0
+slide.time = 12
+
+; ============================================================================
+; CHARACTER SLIDING LIST
+; ============================================================================
+; main.pos is the pane's TOP-LEFT cell and the list scrolls inside the pane.
+; main.left / main.center only apply while Cell Projection = 1 (a flat pane has
+; no skew, so there is no hinge column to measure the counts around); the panel
+; hides both rows while the projection is OFF and [Sliding ... off] holds no key
+; for them.
+[Sliding p1]
+main.pos = 325, 235
+; columns added to the LEFT of main.pos (panel: SLIDING > PLAYERS > "Left
+; columns number"): they take negative offsets, so the anchor keeps its place on
+; screen and the pane grows sideways
+main.left = 3
+; The column of the [Cell Projection] table the anchor sits on -- the column
+; the whole pane is measured from (panel: SLIDING > PLAYERS > "Projection
+; anchor column").  main.left / main.right now only say how many cells are
+; drawn on each side of the anchor; main.projcol names the anchor column
+; itself so it stays put even when the counts change.  Missing, it follows
+main.left, which is what the pane always did.  Projection ON only.
+main.projcol = 3
+main.right = 3
+; ON (panel: "Left/right around flat column"): the two counts above are measured
+; from the column that has no projection skew instead of from the pane's left
+; edge.  The pack's per-row cell.*-N numbers make every row of the fan cross the
+; same x, and that column is the hinge of the fan: with it as the reference an
+; equal split (left = right) is symmetric around the hinge instead of tipping
+; one way.  The cells keep their x either way; only which column is the flat one
+; moves.
+main.center = 1
+down.rows = 9
+cursor.pos.x = 2
+
+[Sliding p2]
+main.pos = 684, 235
+main.left = 3
+main.projcol = 3
+main.right = 3
+main.center = 1
+down.rows = 9
+cursor.pos.x = -1
+
+[Sliding general]
+portrait.scale = 1
+; RANDOM cell scale pair (panel: Players > "Random scale X/Y").
+random.scale = 1
+random.pos = -3, 0, 0, 0
+bg.scale = 1
+portrait.pos = 0, 0
+; Which way the list grows (also editable in SELECT OPTIONS > SLIDING >
+; PLAYERS > "Sliding direction"):
+;   down  -> the grid is the pane width; rows appear as the cursor walks down
+;   right -> the grid is never taller than the pane; the extra columns appear
+;            as the cursor walks right past the last visible one
+direction = Down
+; Which way the roster is numbered (panel: SLIDING > PLAYERS > "Chars order"):
+;   Left > Right -> a whole row at a time (the last row is the partial one)
+;   Up > Down    -> a whole column at a time (the last column is the partial one)
+chars.order = Left > Right
+; How much the sliding pane is bent back into a fan while Cell Projection is ON.
+; The engine's perspective always rotates around the MIDDLE OF THE SCREEN, so a
+; pane that sits entirely on one side (main.pos 338 / 703) tips all of its
+; columns the same way instead of opening like the native grid, whose cells
+; straddle the centre.  This key adds a per-cell xshear that moves the vanishing
+; axis onto the pane's own middle column:
+;   1  -> the pane opens around its own middle column, the way the native grid
+;         opens around the middle of the screen (default)
+;   0  -> no compensation, plain engine perspective
+;  -1  -> same amount of fan, tipped the other way
+; Only used with Cell Projection ON; a plain number, decimals are allowed (the
+; cells keep their positions: the engine anchors a sheared sprite by its bottom,
+; so this only changes how the cells tip, never where they sit).
+projection.bend = 1
+cell.size = 24, 24
+spacing = 0
+cursor.scale = 1, 1
+
+; Cell Projection = 0 uses these instead of the blocks above.  A key missing
+; from one of them starts from the ON value, so a plain toggle moves nothing
+; until a row is edited with the projection already OFF.
+[Sliding p1 off]
+main.right = 6
+down.rows = 12
+main.pos = 385, 185
+main.projcol = 0
+
+[Sliding p2 off]
+main.right = 6
+down.rows = 12
+main.pos = 690, 185
+main.projcol = 0
+
+[Sliding general off]
+chars.order = Left > Right
+direction = Down
+cell.size = 24, 24
+spacing = 2
+; RANDOM cell base, independent of the portraits.
+random.scale = 1, 1
+random.pos = 0, 0, 0, 0
+; Absolute background/cursor base: with Cell Projection OFF the screenpack's
+; own cell.bg.scale / p*.cursor.scale pairs are never read.
+bg.scale = 0.25
+portrait.pos = 0, 0
+cursor.scale = 0.25
+; Absolute portrait base for Cell Projection OFF (the module never reads the
+; screenpack's own [Select Info] portrait.scale).
+portrait.scale = 0.25, 0.25
+
+; ============================================================================
+; CLASSIC / NATIVE GRID
+; ============================================================================
+; With Cell Projection = 1 the module must reproduce the plain engine select
+; exactly, so a key missing here falls back to the screenpack's own [Select Info]
+; (pos, rows, columns) instead of overriding it.  Values left over from an
+; earlier panel edit anchor the grid somewhere else and force a narrower column
+; count, which reshapes the per-row projection fan (cell.*-N) and moves every
+; character to another row.  An empty section = "exactly like the engine".
+;
+;   main.left   = 2   ; columns added to the LEFT of the anchor cell, so the
+;                     ; grid grows leftwards and the roster repacks from col 1
+;   main.right  = 7   ; columns added to the right
+;   main.center = 1   ; ON: the two counts above are measured from the column
+;                     ; with no projection skew (the pack's cell.*-N numbers
+;                     ; make every row pass through it) instead of from
+;                     ; main.pos, so the flat column never slides and an equal
+;                     ; split (8/8) is symmetric around it
+[Native players]
+main.right = 7
+down.rows = 9
+main.left = 7
+main.center = 1
+main.pos = 505, 240
+main.projcol = 7
+
+; Cell Projection = 0 uses these instead of the block above.
+[Native players off]
+main.pos = 595, 230
+down.rows = 9
+main.right = 8
+main.center = 0
+main.left = 8
+
+[Native general]
+spacing = 0
+portrait.scale = 1, 1
+; RANDOM cell scale pair (panel: Players > "Random scale X/Y").
+random.scale = 1, 1
+random.pos = -2, 0, 0, 0
+bg.scale = 1
+portrait.pos = 0, 0
+; Respect explicit "newline" entries in select.def when laying out the native
+; grid. Sliding and Carousel intentionally keep their compact roster behavior.
+allow.empty.spaces = 1
+cell.size = 24, 24
+cursor.scale = 1, 1
+
+; Cell Projection = 0 uses these instead of the block above.  1 = leave the
+; motif's own cell.bg.scale alone: the flat list already carries it.
+[Native general off]
+spacing = 4
+; Absolute portrait base for Cell Projection OFF (the module never reads the
+; screenpack's own [Select Info] portrait.scale).
+portrait.scale = 0.25, 0.25
+; RANDOM cell base, independent of the portraits.
+random.scale = 1, 1
+random.pos = 0, 0, 0, 0
+; Absolute background/cursor base: with Cell Projection OFF the screenpack's
+; own cell.bg.scale / p*.cursor.scale pairs are never read.
+bg.scale = 0.25
+portrait.pos = 0, 0
+cell.size = 24, 24
+cursor.scale = 0.25
+
+; ============================================================================
+; CLASSIC / NATIVE STAGE BLOCK
+; ============================================================================
+; The engine's own stage screen ([Select Info] stage.pos, the portrait and the
+; stage name font), edited from SELECT OPTIONS > STAGES > classic >
+; Basic.  None of it is shared with the carousel keys above.
+;
+; Positions are written in the reference localcoord space (see
+; REFERENCE_LOCALCOORD); the portrait offset itself is the screenpack's and is
+; not edited here.  A key missing from this section keeps the screenpack's own
+; value, so deleting a line hands that part back to the pack.
+;
+;   stage.native.pos             = 640, 707   ; moves the portrait, the boxes,
+;                                             ; the name and the clip window
+;   stage.native.portrait.scale  = 0.25, 0.25
+;   stage.native.font.scale      = 1          ; stage name size multiplier
+;   stage.native.font.pos        = 0, 0       ; offset from stage.native.pos
+[Native stage]
+stage.native.pos = 640, 712
+stage.native.portrait.scale = 0.25, 0.25
+stage.native.font.scale = 1
+stage.native.font.pos = 0, 0
+
+; ============================================================================
+; STAGE SLIDING LIST
+; ============================================================================
+; Third stage style (SELECT OPTIONS > STAGES > style = sliding >
+; GRID / BASIC).  Same idea as the character sliding list: the stage roster
+; becomes one dense list and a window walks with the cursor, scrolling a single
+; row/column at a time.  The stage cursor is shared, so there is a single pane.
+;
+; Positions and distances are written in the reference localcoord space (see
+; REFERENCE_LOCALCOORD) and scaled to the loaded motif.  The portrait scale is a
+; multiplier over [Stage portraits] stage.portrait.scale, the bg scale over the
+; STAGE_BG_SCALE_X/Y keys, so the carousel keeps its own numbers.
+;
+;   stage.sliding.pos             = 640, 450  ; window's first cell
+;   stage.sliding.right           = 3         ; columns right of the first one
+;   stage.sliding.down            = 2         ; rows below the first one
+;   stage.sliding.spacing.x       = 240       ; distance between cells
+;   stage.sliding.spacing.y       = 100
+;   stage.sliding.portrait.scale  = 1
+;   stage.sliding.portrait.pos    = 0, 0      ; offset inside the cell
+;   stage.sliding.cursor.scale    = 1         ; cursor sprite size
+;   stage.sliding.cursor.pos      = 0, 0      ; cursor nudge from the cell
+;   stage.sliding.cursor.time     = 8         ; ticks per cursor frame
+;   stage.sliding.random.pos      = 0, 0      ; RANDOM cell: nudge from the cell
+;   stage.sliding.bg.scale        = 1
+;   stage.sliding.time            = 12        ; slide length, in frames
+;   stage.sliding.direction       = Down      ; Down hides rows, Right columns
+;   stage.sliding.order           = Left > Right ; or Up > Down
+[Stage Sliding]
+stage.sliding.pos = 285, 200
+stage.sliding.right = 2
+stage.sliding.down = 2
+stage.sliding.spacing.x = 240
+stage.sliding.spacing.y = 100
+stage.sliding.portrait.scale = 1
+stage.sliding.portrait.pos = 0, 0
+stage.sliding.cursor.scale = 1
+stage.sliding.cursor.pos = -42, -2
+stage.sliding.cursor.time = 8
+stage.sliding.random.pos = 0, 0
+stage.sliding.bg.scale = 1
+stage.sliding.time = 12
+stage.sliding.direction = Down
+stage.sliding.order = Up > Down
+
+[Stage portraits]
+stage.portrait.scale = 0.25, 0.25
+
+[Carousel]
+STAGE_ROWS_UP = 4
+STAGE_ROWS_DOWN = 4
+STAGE_COLS_LEFT = 3
+STAGE_CELL_SPACING_Y = 100
+STAGE_EXTRA_OFFSET_Y = 0
+STAGE_RANDOM_SCALE = 1.02
+
+1
+STAGE_TEXT_POS_X = 0
+STAGE_RANDOM_OFFSET_Y = -567
+STAGE_RANDOM_OFFSET_X = -522
+STAGE_CELL_SPACING_X = 240
+STAGE_COLS_RIGHT = 3
+_COLS_RIGHT = 3
+_COLS_RIGHT = 3
+_COLS_RIGHT = 3
+_RIGHT = 3
+ = 3
+_RIGHT = 3
+ = 3
+_RIGHT = 3
+ = 3
+_RIGHT = 3
+ = 3
+ 3
+ 3
+ 3
+ 3
+= 3
+ 3
+ 3
+ 3
+ 3
+= 3
+ 3
+ 3
+ 3
+ 3
+3
+ 3
+3
+ 3
+3
+3
+3
+3
+ 3
+3
+ 3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+
+3
+3
+
+3
+
+3
+
+3
+
+[Stage select]
+stage.pos = 640, 454
+7
+
+7
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+7
+
+7
+
+7
+
+7
+7
+
+7
+
+7
+
+7
+7
+
+7
+7
+7
+7
+7
+7
+7
+
+7
+
+7
+
+7
+7
+7
+7
+7
+
+7
+7
+7
+7
+
+7
+7
+7
+
+7
+
+7
+7
+7
+
+7
+7
+
+7
+7
+7
+
+7
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+7
+
+7
+
+7
+
+7
+
+7
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+
+7
+7
+
