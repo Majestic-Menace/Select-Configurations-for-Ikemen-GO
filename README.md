@@ -1,4 +1,4 @@
-# Select-Configurations-for-Ikemen-GO
+# Select-Options-for-Ikemen-GO
 
 ![showcase](Ikemen_GO000.png)
 
