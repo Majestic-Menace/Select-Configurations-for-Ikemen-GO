@@ -9,10 +9,10 @@
 category = chars
 ; style / stage.style pick what the game shows AND what the panel previews and
 ; edits: the rows below always belong to the style drawn behind the panel.
-style = carousel
+style = classic
 customize.section = players
-stage.style = classic
-stage.customize.section = st_native
+stage.style = carousel
+stage.customize.section = st_basic
 debug = 0
 ; Prefer embedded MODULE blocks inside SelectOptions.lua (unified
 ; package). These paths are only a fallback if extract fails.
@@ -31,7 +31,11 @@ file.stage.sliding =
 ; Each state owns its own values: YES reads [Native general] / [Native players]
 ; and [Sliding p1] / [Sliding p2] / [Sliding general], NO reads the matching
 ; "... off" sections.
-cellProjection = 1
+cellProjection = 0
+; Cell Projection is per select style; the line above is the legacy fallback.
+cellprojection.carousel = 1
+cellprojection.sliding = 1
+cellprojection.classic = 1
 
 ; ============================================================================
 ; SELECT OPTIONS - MAIN MENU ENTRY
@@ -107,7 +111,7 @@ cat.st_native = Basic
 ; CHARACTER CAROUSEL LAYOUT
 ; ============================================================================
 [p1]
-main.pos  = 425, 330
+main.pos  = 440, 285
 main.left = 3
 main.right = 3
 ; The column of the [Cell Projection] table the cursor sits on -- the column the
@@ -137,7 +141,7 @@ name.scale = 1, 1
 cursor.pos.x = 2
 
 [p2]
-main.pos  = 800, 330
+main.pos  = 800, 285
 main.left = 3
 main.right = 3
 ; same anchor column and hinge switch for the second player (panel: CAROUSEL > PLAYER 2)
@@ -166,19 +170,19 @@ left = 0, 0
 right = 0, 0
 
 [General]
-portrait.scale = 1
+portrait.scale = 1, 1
 ; The RANDOM cell has its own scale pair (panel: Players > "Random scale X/Y").
 ; Same default as portrait.scale above, so it starts out matching the portraits.
-random.scale = 1
+random.scale = 1, 1
 ; P1 and P2 each draw their own RANDOM sprite, so the nudge holds one pair per
 ; player: P1 X, P1 Y, P2 X, P2 Y (panel: Players > "P1/P2 random position X/Y").
-random.pos = -3, 0, 0, 0
-bg.scale = 1
+random.pos = -2, 0, 0, 0
+bg.scale = 1, 1
 portrait.pos = 0, 0
 bend = 1
 cell.size = 24, 24
 spacing = 0
-cursor.scale = 1
+cursor.scale = 1, 1
 ; Carousel only: a line that holds fewer characters than its column count.
 ; 1 = fill the remaining slots by repeating the line's own characters,
 ; 0 = leave them empty (the extra slots are not drawn).
@@ -205,7 +209,7 @@ fillline = 0
 ; flat.  A key missing from one of them starts from the ON value, so a plain
 ; toggle moves nothing until a row is edited with the projection already OFF.
 [p1 off]
-main.pos  = 485, 370
+main.pos  = 485, 340
 main.left = 3
 main.right = 3
 down.rows = 5
@@ -217,7 +221,7 @@ up.right = 3, 3, 3, 3, 3, 3, 3, 3, 3, 3
 cursor.pos.x = 0
 
 [p2 off]
-main.pos  = 785, 370
+main.pos  = 770, 340
 main.left = 3
 main.right = 3
 down.rows = 5
@@ -330,7 +334,7 @@ random.scale = 1, 1
 random.pos = 0, 0, 0, 0
 ; Absolute background/cursor base too: with Cell Projection OFF the screenpack's
 ; own cell.bg.scale / p*.cursor.scale pairs are never read.
-bg.scale = 0.25
+bg.scale = 0.25, 0.25
 portrait.pos = 0, 0
 bend = 1
 cell.size = 24, 24
@@ -366,7 +370,7 @@ slide.time = 12
 ; hides both rows while the projection is OFF and [Sliding ... off] holds no key
 ; for them.
 [Sliding p1]
-main.pos = 325, 235
+main.pos = 326, 190
 ; columns added to the LEFT of main.pos (panel: SLIDING > PLAYERS > "Left
 ; columns number"): they take negative offsets, so the anchor keeps its place on
 ; screen and the pane grows sideways
@@ -376,7 +380,7 @@ main.left = 3
 ; anchor column").  main.left / main.right now only say how many cells are
 ; drawn on each side of the anchor; main.projcol names the anchor column
 ; itself so it stays put even when the counts change.  Missing, it follows
-main.left, which is what the pane always did.  Projection ON only.
+; main.left, which is what the pane always did.  Projection ON only.
 main.projcol = 3
 main.right = 3
 ; ON (panel: "Left/right around flat column"): the two counts above are measured
@@ -391,7 +395,7 @@ down.rows = 9
 cursor.pos.x = 2
 
 [Sliding p2]
-main.pos = 684, 235
+main.pos = 684, 190
 main.left = 3
 main.projcol = 3
 main.right = 3
@@ -433,19 +437,21 @@ projection.bend = 1
 cell.size = 24, 24
 spacing = 0
 cursor.scale = 1, 1
+showemptyboxes = 1
+moveoveremptyboxes = 1
 
 ; Cell Projection = 0 uses these instead of the blocks above.  A key missing
 ; from one of them starts from the ON value, so a plain toggle moves nothing
 ; until a row is edited with the projection already OFF.
 [Sliding p1 off]
 main.right = 6
-down.rows = 12
+down.rows = 10
 main.pos = 385, 185
 main.projcol = 0
 
 [Sliding p2 off]
 main.right = 6
-down.rows = 12
+down.rows = 10
 main.pos = 690, 185
 main.projcol = 0
 
@@ -453,7 +459,7 @@ main.projcol = 0
 chars.order = Left > Right
 direction = Down
 cell.size = 24, 24
-spacing = 2
+spacing = 1
 ; RANDOM cell base, independent of the portraits.
 random.scale = 1, 1
 random.pos = 0, 0, 0, 0
@@ -461,10 +467,12 @@ random.pos = 0, 0, 0, 0
 ; own cell.bg.scale / p*.cursor.scale pairs are never read.
 bg.scale = 0.25
 portrait.pos = 0, 0
-cursor.scale = 0.25
+cursor.scale = 0.25, 0.25
 ; Absolute portrait base for Cell Projection OFF (the module never reads the
 ; screenpack's own [Select Info] portrait.scale).
 portrait.scale = 0.25, 0.25
+showemptyboxes = 1
+moveoveremptyboxes = 1
 
 ; ============================================================================
 ; CLASSIC / NATIVE GRID
@@ -489,7 +497,7 @@ main.right = 7
 down.rows = 9
 main.left = 7
 main.center = 1
-main.pos = 505, 240
+main.pos = 505, 190
 main.projcol = 7
 
 ; Cell Projection = 0 uses these instead of the block above.
@@ -513,6 +521,8 @@ portrait.pos = 0, 0
 allow.empty.spaces = 1
 cell.size = 24, 24
 cursor.scale = 1, 1
+showemptyboxes = 1
+moveoveremptyboxes = 1
 
 ; Cell Projection = 0 uses these instead of the block above.  1 = leave the
 ; motif's own cell.bg.scale alone: the flat list already carries it.
@@ -522,14 +532,16 @@ spacing = 4
 ; screenpack's own [Select Info] portrait.scale).
 portrait.scale = 0.25, 0.25
 ; RANDOM cell base, independent of the portraits.
-random.scale = 1, 1
+random.scale = 0.25, 0.25
 random.pos = 0, 0, 0, 0
 ; Absolute background/cursor base: with Cell Projection OFF the screenpack's
 ; own cell.bg.scale / p*.cursor.scale pairs are never read.
 bg.scale = 0.25
 portrait.pos = 0, 0
 cell.size = 24, 24
-cursor.scale = 0.25
+cursor.scale = 0.25, 0.25
+showemptyboxes = 1
+moveoveremptyboxes = 1
 
 ; ============================================================================
 ; CLASSIC / NATIVE STAGE BLOCK
@@ -551,6 +563,12 @@ cursor.scale = 0.25
 [Native stage]
 stage.native.pos = 640, 712
 stage.native.portrait.scale = 0.25, 0.25
+; Sprite drawn inside the thumbnail when its slot holds more than one stage
+; (the screenpack's stage.portrait.slot).  Numbers are the pack's own units,
+; the same [Select Info] uses; the carousel and sliding copies are separate.
+stage.native.portrait.slot.offset = -27, -197
+stage.native.portrait.slot.angle = 0
+stage.native.portrait.slot.scale = 0.11, 0.11
 stage.native.font.scale = 1
 stage.native.font.pos = 0, 0
 
@@ -583,13 +601,18 @@ stage.native.font.pos = 0, 0
 ;   stage.sliding.direction       = Down      ; Down hides rows, Right columns
 ;   stage.sliding.order           = Left > Right ; or Up > Down
 [Stage Sliding]
-stage.sliding.pos = 285, 200
+stage.sliding.pos = 291, 200
 stage.sliding.right = 2
-stage.sliding.down = 2
+stage.sliding.down = 3
 stage.sliding.spacing.x = 240
 stage.sliding.spacing.y = 100
 stage.sliding.portrait.scale = 1
 stage.sliding.portrait.pos = 0, 0
+; Multi-stage icon (the screenpack's stage.portrait.slot): own numbers, the
+; carousel / native ones never reach this block.
+stage.sliding.slot.offset = 95, 22
+stage.sliding.slot.angle = 0
+stage.sliding.slot.scale = 0.11, 0.11
 stage.sliding.cursor.scale = 1
 stage.sliding.cursor.pos = -42, -2
 stage.sliding.cursor.time = 8
@@ -597,351 +620,171 @@ stage.sliding.random.pos = 0, 0
 stage.sliding.bg.scale = 1
 stage.sliding.time = 12
 stage.sliding.direction = Down
-stage.sliding.order = Up > Down
+stage.sliding.order = Left > Right
 
 [Stage portraits]
 stage.portrait.scale = 0.25, 0.25
+; Optional icon source override; leave both unset to use the active screenpack.
+; stage.portrait.slot.anim = 156
+; stage.portrait.slot.spr = 155, 0
 
 [Carousel]
 STAGE_ROWS_UP = 4
-STAGE_ROWS_DOWN = 4
+STAGE_ROWS_DOWN = 3
+STAGE_COLS_LEFT = 3
+STAGE_CELL_SPACING_Y = 99
+STAGE_EXTRA_OFFSET_Y = 0
+STAGE_RANDOM_SCALE = 1.01
+STAGE_TEXT_POS_X = 0
+STAGE_RANDOM_OFFSET_Y = 0
+STAGE_RANDOM_OFFSET_X = 0
+STAGE_CELL_SPACING_X = 240
+STAGE_COLS_RIGHT = 3
+; Sprite drawn inside a thumbnail whose slot holds more than one stage (the
+; screenpack's stage.portrait.slot).  Own numbers: sliding and native keep
+; theirs in [Stage Sliding] / [Native stage].
+STAGE_SLOT_OFFSET_X = 94
+STAGE_SLOT_OFFSET_Y = 20
+STAGE_SLOT_ANGLE = 0
+STAGE_SLOT_SCALE_X = 0.11
+STAGE_SLOT_SCALE_Y = 0.11
+
+[Stage select]
+stage.pos = 640, 448
+
+[Carousel]
+STAGE_ROWS_UP = 4
+STAGE_ROWS_DOWN = 3
 STAGE_COLS_LEFT = 3
 STAGE_CELL_SPACING_Y = 100
 STAGE_EXTRA_OFFSET_Y = 0
 STAGE_RANDOM_SCALE = 1.02
-
-1
 STAGE_TEXT_POS_X = 0
-STAGE_RANDOM_OFFSET_Y = -567
-STAGE_RANDOM_OFFSET_X = -522
+STAGE_RANDOM_OFFSET_Y = 0
+STAGE_RANDOM_OFFSET_X = 0
 STAGE_CELL_SPACING_X = 240
 STAGE_COLS_RIGHT = 3
-_COLS_RIGHT = 3
-_COLS_RIGHT = 3
-_COLS_RIGHT = 3
-_RIGHT = 3
- = 3
-_RIGHT = 3
- = 3
-_RIGHT = 3
- = 3
-_RIGHT = 3
- = 3
- 3
- 3
- 3
- 3
-= 3
- 3
- 3
- 3
- 3
-= 3
- 3
- 3
- 3
- 3
-3
- 3
-3
- 3
-3
-3
-3
-3
- 3
-3
- 3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-
-3
-3
-
-3
-
-3
-
-3
+; Sprite drawn inside a thumbnail whose slot holds more than one stage (the
+; screenpack's stage.portrait.slot).  Own numbers: sliding and native keep
+; theirs in [Stage Sliding] / [Native stage].
+STAGE_SLOT_OFFSET_X = 92
+STAGE_SLOT_OFFSET_Y = 20
+STAGE_SLOT_ANGLE = 0
+STAGE_SLOT_SCALE_X = 0.11
+STAGE_SLOT_SCALE_Y = 0.11
+STAGE_SLIDE_TIME = 30
+STAGE_EXTRA_OFFSET_X = 0
+STAGE_TEXT_POS_Y = 0
+STAGE_TEXT_FONT_SCALE = 1
+STAGE_CURSOR_SHOW = 1
+STAGE_CURSOR_POS_X = 0
+STAGE_CURSOR_POS_Y = 0
 
 [Stage select]
 stage.pos = 640, 454
-7
-
-7
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-7
-
-7
-
-7
-
-7
-7
-
-7
-
-7
-
-7
-7
-
-7
-7
-7
-7
-7
-7
-7
-
-7
-
-7
-
-7
-7
-7
-7
-7
-
-7
-7
-7
-7
-
-7
-7
-7
-
-7
-
-7
-7
-7
-
-7
-7
-
-7
-7
-7
-
-7
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-7
-
-7
-
-7
-
-7
-
-7
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-
-7
-7
-
+AGE_RANDOM_SCALE = 1.02
+STAGE_TEXT_POS_X = 0
+STAGE_RANDOM_OFFSET_Y = 0
+STAGE_RANDOM_OFFSET_X = 0
+STAGE_CELL_SPACING_X = 240
+STAGE_COLS_RIGHT = 3
+; Sprite drawn inside a thumbnail whose slot holds more than one stage (the
+; screenpack's stage.portrait.slot).  Own numbers: sliding and native keep
+; theirs in [Stage Sliding] / [Native stage].
+STAGE_SLOT_OFFSET_X = 92
+STAGE_SLOT_OFFSET_Y = 20
+STAGE_SLOT_ANGLE = 0
+STAGE_SLOT_SCALE_X = 0.11
+STAGE_SLOT_SCALE_Y = 0.11
+11
+.11
+
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+
+1
+1
+1
+1
+1
+
+1
+1
+1
+
+1
+1
+1
+1
+
+1
+1
+1
+1
+1
+1
+
+1
+
+1
+1
+1
+1
+1
+1
+1
+1
+1

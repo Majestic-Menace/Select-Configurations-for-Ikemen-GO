@@ -22,7 +22,7 @@
 --  grid picks the new numbers up the next time the stage select opens.
 --
 --  It also owns the two select-screen modules that used to fight over the same
---  engine functions and the same global names (both redefine start.updateDrawList
+--  engine functions and the same global names (both redefine start.f_updateDrawList
 --  / start.f_cellMovement at load, and the carousel one writes a global "carousel"
 --  table that the stage module also uses), so whichever module the engine
 --  happened to load last won.  They now stay inert while autoloading and this
@@ -48,6 +48,7 @@
 -- State table to keep the top-level local count under Lua 5.1's 200-limit.
 -- All module-level data lives here; functions stay as locals for upvalue speed.
 local S = {}
+local stageMotifOriginal = nil
 -- Fixed reference localcoord for module-authored select UI/slots so positions
 -- stay consistent regardless of screenpack/motif localcoord (e.g. 320x240).
 -- Applied to cell/portrait/bg items (not cursor anim draws) like TournamentMode.
@@ -104,6 +105,9 @@ rawset(_G, "selectConfigTallFix", function(anim, item)
             group = tonumber(spr[1]) or group
             number = tonumber(spr[2]) or number
         end
+        S.portraitInfoMisses = S.portraitInfoMisses or setmetatable({}, {__mode = "k"})
+        local misses = S.portraitInfoMisses[anim] or 0
+        if misses >= 5 then return end  -- sprite never became available: stop asking
         local ok, got = pcall(animGetSpriteInfo, anim, group, number)
         if not (ok and type(got) == "table") then
             -- fall back to the anim's current sprite
@@ -111,7 +115,8 @@ rawset(_G, "selectConfigTallFix", function(anim, item)
         end
         if not (ok and type(got) == "table" and type(got.Size) == "table"
                 and type(got.Offset) == "table") then
-            return  -- not preloaded yet: nothing cached, try again next frame
+            S.portraitInfoMisses[anim] = misses + 1
+            return  -- not preloaded yet: nothing cached, retry a few times
         end
         info = {
             group  = tonumber(got.Group) or group,
@@ -180,15 +185,20 @@ end
 -- raised "attempt to call a non-function object" the first time a cell was drawn.
 -- The module environments fall back to _G, so publishing it there is enough.
 rawset(_G, "f_applySelectRefLC", f_applySelectRefLC)
-local dbg = function() end
-local plog = function() end
+-- Diagnostics: no log file is written.  Both names stay as no-op functions so
+-- the older call sites remain harmless.
+local function f_logWrite(msg) end
+local dbg = f_logWrite
+local plog = f_logWrite
 
 -- Native preview cache / localcoord normalisation state (part of the fixes).
 S.nativeNormalizeLC = true
 S.inPreview = false
 S.lcDone = {}
 S.readOnlyPanel = false
--- Diagnostic logging disabled (no files generated).
+-- Diagnostics removed: no log file is created.  Keep both the local helper and
+-- the global as no-ops so the remaining debug call sites stay harmless without
+-- touching the disk.
 local function f_bootLog(msg) end
 rawset(_G, "selectBootLog", function(msg) end)
 -- Universal factory values: baseline for every preset, used by Restore Defaults.
@@ -201,6 +211,10 @@ S.DEFAULT_CFG = {
     ["Select|stage.customize.section#1"] = "st_native",
     ["Select|debug#1"] = "0",
     ["Select|cellProjection#1"] = "1",
+    -- Cell Projection is per style; the line above stays as the legacy fallback.
+    ["Select|cellprojection.carousel#1"] = "1",
+    ["Select|cellprojection.sliding#1"] = "1",
+    ["Select|cellprojection.classic#1"] = "1",
     ["Select|customize#1"] = "classic",
     ["Select menu|itemname#1"] = "SELECT OPTIONS",
     ["Select menu|position#1"] = "MAIN",
@@ -611,6 +625,10 @@ S.DEFAULT_CFG = {
     ["Sliding general|direction#1"] = "Down",
     ["Sliding general|chars.order#1"] = "Left > Right",
     ["Sliding general|projection.bend#1"] = "1",
+    ["Sliding general|showemptyboxes#1"] = "1",
+    ["Sliding general|moveoveremptyboxes#1"] = "1",
+    ["Sliding general off|showemptyboxes#1"] = "1",
+    ["Sliding general off|moveoveremptyboxes#1"] = "1",
     ["Sliding general|cell.size#1|1"] = "24",
     ["Sliding general|cell.size#1|2"] = "24",
     ["Sliding general|spacing#1"] = "0",
@@ -657,6 +675,10 @@ S.DEFAULT_CFG = {
     ["Native players off|main.center#1"] = "0",
     ["Native players off|main.left#1"] = "8",
     ["Native general|spacing#1"] = "0",
+    ["Native general|showemptyboxes#1"] = "1",
+    ["Native general|moveoveremptyboxes#1"] = "1",
+    ["Native general off|showemptyboxes#1"] = "1",
+    ["Native general off|moveoveremptyboxes#1"] = "1",
     ["Native general|portrait.scale#1|1"] = "1",
     ["Native general|portrait.scale#1|2"] = "1",
     ["Native general|random.scale#1|1"] = "1",
@@ -676,8 +698,8 @@ S.DEFAULT_CFG = {
     ["Native general off|spacing#1"] = "4",
     ["Native general off|portrait.scale#1"] = "0.25",
     ["Native general off|portrait.scale#2"] = "0.25",
-    ["Native general off|random.scale#1"] = "1",
-    ["Native general off|random.scale#2"] = "1",
+    ["Native general off|random.scale#1"] = "0.25",
+    ["Native general off|random.scale#2"] = "0.25",
     ["Native general off|random.pos#1|1"] = "0",
     ["Native general off|random.pos#1|2"] = "0",
     ["Native general off|random.pos#1|3"] = "0",
@@ -692,6 +714,11 @@ S.DEFAULT_CFG = {
     ["Native stage|stage.native.pos#1|2"] = "712",
     ["Native stage|stage.native.portrait.scale#1|1"] = "0.25",
     ["Native stage|stage.native.portrait.scale#1|2"] = "0.25",
+    ["Native stage|stage.native.portrait.slot.offset#1|1"] = "-27",
+    ["Native stage|stage.native.portrait.slot.offset#1|2"] = "-197",
+    ["Native stage|stage.native.portrait.slot.angle#1"] = "0",
+    ["Native stage|stage.native.portrait.slot.scale#1|1"] = "0.11",
+    ["Native stage|stage.native.portrait.slot.scale#1|2"] = "0.11",
     ["Native stage|stage.native.font.scale#1"] = "1",
     ["Native stage|stage.native.font.pos#1|1"] = "0",
     ["Native stage|stage.native.font.pos#1|2"] = "0",
@@ -704,6 +731,11 @@ S.DEFAULT_CFG = {
     ["Stage Sliding|stage.sliding.portrait.scale#1"] = "1",
     ["Stage Sliding|stage.sliding.portrait.pos#1|1"] = "0",
     ["Stage Sliding|stage.sliding.portrait.pos#1|2"] = "0",
+    ["Stage Sliding|stage.sliding.slot.offset#1|1"] = "-27",
+    ["Stage Sliding|stage.sliding.slot.offset#1|2"] = "-197",
+    ["Stage Sliding|stage.sliding.slot.angle#1"] = "0",
+    ["Stage Sliding|stage.sliding.slot.scale#1|1"] = "0.11",
+    ["Stage Sliding|stage.sliding.slot.scale#1|2"] = "0.11",
     ["Stage Sliding|stage.sliding.cursor.scale#1"] = "1",
     ["Stage Sliding|stage.sliding.cursor.pos#1|1"] = "-42",
     ["Stage Sliding|stage.sliding.cursor.pos#1|2"] = "-2",
@@ -721,19 +753,17 @@ S.DEFAULT_CFG = {
     ["Carousel|STAGE_COLS_LEFT#1"] = "3",
     ["Carousel|STAGE_CELL_SPACING_Y#1"] = "100",
     ["Carousel|STAGE_EXTRA_OFFSET_Y#1"] = "0",
-    ["Carousel|STAGE_RANDOM_SCALE#1"] = "1.02",
+    ["Carousel|STAGE_RANDOM_SCALE#1"] = "0.25",
     ["Carousel|STAGE_TEXT_POS_X#1"] = "0",
-    ["Carousel|STAGE_RANDOM_OFFSET_Y#1"] = "-567",
-    ["Carousel|STAGE_RANDOM_OFFSET_X#1"] = "-522",
+    ["Carousel|STAGE_RANDOM_OFFSET_Y#1"] = "0",
+    ["Carousel|STAGE_RANDOM_OFFSET_X#1"] = "0",
     ["Carousel|STAGE_CELL_SPACING_X#1"] = "240",
     ["Carousel|STAGE_COLS_RIGHT#1"] = "3",
-    ["Carousel|_COLS_RIGHT#1"] = "3",
-    ["Carousel|_COLS_RIGHT#1"] = "3",
-    ["Carousel|_COLS_RIGHT#1"] = "3",
-    ["Carousel|_RIGHT#1"] = "3",
-    ["Carousel|_RIGHT#1"] = "3",
-    ["Carousel|_RIGHT#1"] = "3",
-    ["Carousel|_RIGHT#1"] = "3",
+    ["Carousel|STAGE_SLOT_OFFSET_X#1"] = "-27",
+    ["Carousel|STAGE_SLOT_OFFSET_Y#1"] = "-197",
+    ["Carousel|STAGE_SLOT_ANGLE#1"] = "0",
+    ["Carousel|STAGE_SLOT_SCALE_X#1"] = "0.11",
+    ["Carousel|STAGE_SLOT_SCALE_Y#1"] = "0.11",
     ["Stage select|stage.pos#1|1"] = "640",
     ["Stage select|stage.pos#1|2"] = "454",
 }
@@ -845,7 +875,26 @@ local cfg = {
     -- row values edited while S.saveToModule is off (JSON backend): keyed by
     -- the def target they replace, so system.def stays the baseline
     overrides = {},
+    -- Cell Projection is per select-screen style.  cfg.cellProjection below is
+    -- only the effective value for the style currently shown/loaded; these are
+    -- the three values the panel actually edits and persists.
+    cellProj = {carousel = true, sliding = true, classic = true},
 }
+
+-- Resolve the projection switch for one style.  Old installs only carry the
+-- single Select|cellProjection line, so it stays as the fallback for all three.
+local function f_cellProjFor(style)
+    if type(cfg.cellProj) ~= "table" then return cfg.cellProjection ~= false end
+    local v = cfg.cellProj[tostring(style or "")]
+    if v == nil then v = cfg.cellProjection end
+    return v ~= false
+end
+
+-- Keep the single value the engine and the style modules read in sync with the
+-- style the panel is showing.  Called after any style/preset/pack/toggle change.
+local function f_syncCellProj()
+    cfg.cellProjection = f_cellProjFor(cfg.style)
+end
 
 -- Category only changes what the panel edits and previews; the game itself is
 -- unaffected.  It is read by the preview below, so it is defined up here.
@@ -871,6 +920,8 @@ local function f_cfgDefaults()
     cfg.labels.cat = {}
     cfg.labels.row = {}
     cfg.cellProjection = true
+    cfg.cellProj = {carousel = true, sliding = true, classic = true}
+    f_syncCellProj()
     cfg.overrides = {}
 end
 
@@ -887,6 +938,11 @@ local function f_markAllDirty()
     cfgDirty["select.stage.customize.section"] = tostring(cfg.stageCustomSection or "")
     cfgDirty["select.debug"] = (cfg.debug and "1" or "0")
     cfgDirty["select.cellprojection"] = (cfg.cellProjection and "1" or "0")
+    -- Per-style values: each toggle only changes the style it was made on.
+    for _, st in ipairs({"carousel", "sliding", "classic"}) do
+        cfgDirty["select.cellprojection." .. st] =
+            (f_cellProjFor(st) and "1" or "0")
+    end
     cfgDirty["select.file.carousel"] = tostring(cfg.files.carousel or "")
     cfgDirty["select.file.sliding"] = tostring(cfg.files.sliding or "")
     cfgDirty["select.file.stage.sliding"] = tostring(cfg.files.stageSliding or "")
@@ -1114,6 +1170,10 @@ local function f_registerActivePack()
     -- the order in which the presets are visited.  Do this for all registered
     -- packs, not just the one currently loaded.
     local seed = f_defSnapshot()
+    -- Kept on S so Restore Defaults (and any other late caller) can refill a
+    -- preset from the SAME baseline the presets were seeded with, instead of
+    -- the embedded DEFAULT_CFG table, whose numbers are not the def's.
+    S.defSnapshot = seed
     for _, e in pairs(cfg.packs) do
         if type(e) == "table" then
             if type(e.values) == "table" then
@@ -1122,12 +1182,28 @@ local function f_registerActivePack()
                 e.values = nil
             end
             if type(e.presets) ~= "table" then e.presets = {} end
-            for n = 1, 5 do
+            -- Preset 1 is the baseline.  Its own copy is completed from the def
+            -- snapshot, and presets 2..5 are then copied FROM PRESET 1 only: a
+            -- brand-new JSON must open with five identical presets, never with
+            -- preset 1 holding the pack's values and 2..5 holding another seed.
+            if type(e.presets["1"]) ~= "table" then e.presets["1"] = {} end
+            local base = e.presets["1"]
+            for key, value in pairs(seed) do
+                if base[key] == nil then base[key] = value end
+            end
+            for n = 2, 5 do
                 local k = tostring(n)
-                if type(e.presets[k]) ~= "table" then e.presets[k] = {} end
                 local vals = e.presets[k]
-                for key, value in pairs(seed) do
-                    if vals[key] == nil then vals[key] = value end
+                if type(vals) ~= "table" then
+                    vals = {}
+                    for key, value in pairs(base) do vals[key] = value end
+                    e.presets[k] = vals
+                else
+                    -- older files: keep what the preset already holds and only
+                    -- fill the keys it is missing from preset 1
+                    for key, value in pairs(base) do
+                        if vals[key] == nil then vals[key] = value end
+                    end
                 end
             end
         end
@@ -1182,7 +1258,11 @@ local function f_presetGet(vals, key)
             for p in (v .. ","):gmatch("(.-),") do
                 parts[#parts + 1] = (p:match("^%s*(.-)%s*$") or "")
             end
-            return parts[tonumber(comp)]
+            local wanted = tonumber(comp)
+            -- A single-value line (Common scale = 1) feeds every X/Y row:
+            -- without this, component 2 came back nil and displayed as "?".
+            if #parts == 1 then return parts[1] end
+            return parts[wanted]
         end
     end
     for k, v in pairs(vals) do
@@ -1333,14 +1413,20 @@ local function f_readCfg()
         local okR, data = pcall(function() return main.f_fileRead(cfgPath, "r", true) end)
         if okR and type(data) == "string" and data ~= "" then
             local fresh = f_splitLines(data)
-            local _, finalOnDisk = f_scanLines(fresh, function(sec, key, val)
-                if sec == "select" and (key == "cellprojection" or key == "cell.projection") then
-                    return true, f_boolVal(val, true)
+            local freshProj = {}
+            f_scanLines(fresh, function(sec, key, val)
+                if sec == "select" then
+                    if key == "cellprojection" or key == "cell.projection" then
+                        freshProj.legacy = f_boolVal(val, true)
+                    end
+                    local st = key:match("^cellprojection%.(.+)$")
+                    if st ~= nil then freshProj[st:lower()] = f_boolVal(val, true) end
                 end
                 return false, nil
             end)
-            if finalOnDisk ~= nil then
-                cfg.cellProjection = finalOnDisk
+            if freshProj.legacy ~= nil then cfg.cellProjection = freshProj.legacy end
+            for st, v in pairs(freshProj) do
+                if st ~= "legacy" then cfg.cellProj[st] = v end
             end
         end
     end
@@ -1360,6 +1446,9 @@ local function f_readCfg()
                 cfg.debug = f_boolVal(val, false)
             elseif key == "cellprojection" or key == "cell.projection" then
                 cfg.cellProjection = f_boolVal(val, true)
+            elseif key:match("^cellprojection%.") ~= nil then
+                local st = key:match("^cellprojection%.(.+)$")
+                if st ~= nil then cfg.cellProj[st:lower()] = f_boolVal(val, true) end
             elseif key == "file.carousel" then
                 cfg.files.carousel = (val ~= "") and val or nil
             elseif key == "file.sliding" then
@@ -1387,6 +1476,7 @@ local function f_readCfg()
             if rowKey ~= nil and val ~= "" then cfg.labels.row[rowKey] = val end
         end
     end)
+    f_syncCellProj()
     selCfgDebug = cfg.debug
     dbg("read " .. tostring(cfgPath))
     return true
@@ -1551,7 +1641,10 @@ end
 -- ------------------------------------------------------------ the styles ----
 -- The engine functions a select style is allowed to replace.
 local STYLE_FNS = {
-    "updateDrawList", "newUpdateDrawList", "f_cellMovement", "f_drawCursor",
+    -- Nightly renamed updateDrawList to f_updateDrawList: capture both names
+    -- so the native style always has the engine's real cell builder.
+    "updateDrawList", "f_updateDrawList", "newUpdateDrawList",
+    "f_cellMovement", "f_drawCursor",
     "f_drawNewCursor", "f_slotSelected", "f_stageMenu", "f_setStage",
     -- sliding compacts the roster and maps list positions back to engine
     -- cells through this one, so it has to be swapped with the style too;
@@ -2198,8 +2291,10 @@ end
 -- The style modules run in their own environment and cannot read this file's
 -- locals.  They get the Cell Projection switch through this closure (reading
 -- the host table from inside a module crashed gopher-lua inside equals).
-local function f_cellProjectionFlag()
-    return cfg.cellProjection ~= false
+local function f_cellProjectionFlag(style)
+    -- Each style module asks for its own switch: toggling Carousel must not
+    -- change the flat/projected layout the Sliding or Native module draws.
+    return f_cellProjFor(style or cfg.style)
 end
 
 -- One cell.*-N override, read the way the engine reads it: the def's dotted
@@ -2376,8 +2471,10 @@ local function f_loadStyle(name, path, section)
     end
 
     local env = setmetatable({}, {__index = _G})
-    local chunkName = (type(path) == "string" and path ~= "") and path
-        or ((type(modDir) == "string" and modDir ~= "") and (modDir .. name .. ".lua") or name)
+    -- Always compile embedded modules under an "@embedded/..." name: an old
+    -- path like external/mods/SelectOptions/sliding.lua makes the nightly build
+    -- report errors in a file that no longer exists.
+    local chunkName = "@embedded/" .. tostring(name)
     local chunk, isolated = Env.f_compileChunk(src, chunkName, env)
     if chunk == nil then
         rec.err = "compile: " .. tostring(isolated)
@@ -2410,7 +2507,12 @@ local function f_loadStyle(name, path, section)
         -- become the base of the next load
         env.selectConfigEngine = engine.fns
     end
-    env.selectConfigCellProjection = f_cellProjectionFlag
+    -- Bind the module's switch to the style THIS module draws, not to the
+    -- engine's active style: the panel paints a style that can differ from the
+    -- one applied on the real select screen.
+    env.selectConfigCellProjection = function()
+        return f_cellProjectionFlag(name)
+    end
     env.getCellTransform = Xf.getCellTransform
     env.getCellSpacing = Xf.getCellSpacing
     env.getCellOffset = Xf.getCellOffset
@@ -2674,7 +2776,7 @@ local function f_applyStyle(name)
         for k, v in pairs(stageFns) do start[k] = v end
     end
     -- a style that decorates the engine's own list (native) installs it here
-    if rec.drawFn ~= nil then start.updateDrawList = rec.drawFn end
+    if rec.drawFn ~= nil then start.f_updateDrawList = rec.drawFn end
     if name == "classic" and Ntv.f_nativeInstallResolvers ~= nil then
         Ntv.f_nativeInstallResolvers()
     end
@@ -2699,7 +2801,7 @@ local function f_applyStyle(name)
 end
 
 -- The style modules only ever install themselves once, at load.  Anything that
--- replaces start.updateDrawList afterwards (another module, a screenpack
+-- replaces start.f_updateDrawList afterwards (another module, a screenpack
 -- switch, a reload of the scripts) is undone here, on the first frame of every
 -- real select screen.
 if type(hook) == "table" and type(hook.add) == "function" then
@@ -2719,9 +2821,10 @@ if type(hook) == "table" and type(hook.add) == "function" then
         end
         local rec = styles[activeStyle]
         if rec == nil or rec.snap == nil then return end
-        local wantDraw = rec.drawFn or rec.snap.fns.updateDrawList
+        local wantDraw = rec.drawFn or rec.snap.fns.f_updateDrawList
+            or rec.snap.fns.updateDrawList
         local wantMove = rec.snap.fns.f_cellMovement
-        local drawOk = (start.updateDrawList == wantDraw)
+        local drawOk = (start.f_updateDrawList == wantDraw)
         local moveOk = (wantMove == nil) or (start.f_cellMovement == wantMove)
         -- Sliding draws through newUpdateDrawList from its own hook; its
         -- updateDrawList is intentionally a no-op.  Only re-apply when the
@@ -2736,7 +2839,7 @@ if type(hook) == "table" and type(hook.add) == "function" then
             if stageFns ~= nil then
                 for k, v in pairs(stageFns) do start[k] = v end
             end
-            if rec.drawFn ~= nil then start.updateDrawList = rec.drawFn end
+            if rec.drawFn ~= nil then start.f_updateDrawList = rec.drawFn end
             f_flattenCursors()
         else
             f_flattenCursors()
@@ -2844,7 +2947,7 @@ end
 -- list instead of painting straight to the screen.
 local function f_withBothSides(fn)
     if type(start) ~= "table" or type(start.p) ~= "table" then return false, nil end
-    if type(fn) ~= "function" then fn = start.updateDrawList end
+    if type(fn) ~= "function" then fn = start.f_updateDrawList end
     local keep = {{}, {}}
     for side = 1, 2 do
         local p = start.p[side]
@@ -2923,7 +3026,10 @@ local function f_drawNativeStage()
         end
     end
     if anim == nil and art ~= nil and type(art.random) == "table" then
+        local originalRandom = stageMotifOriginal and stageMotifOriginal.portrait
+            and stageMotifOriginal.portrait.random or nil
         anim = art.random.AnimData
+            or (type(originalRandom) == "table" and originalRandom.AnimData)
     end
 
     if anim ~= nil then
@@ -2935,6 +3041,26 @@ local function f_drawNativeStage()
             pcall(main.f_animPosDraw, anim, x, y)
         else
             pcall(main.f_animPosDraw, anim)
+        end
+    end
+
+    -- In the live game the marker requires a multi-stage slot. In the options
+    -- preview, also show it on the displayed slot so its placement can be tuned.
+    do
+        local slotCfg = type(art) == "table" and art.slot or nil
+        local slots = type(main.t_selectableStageSlots) == "table"
+            and main.t_selectableStageSlots or nil
+        local firstGroup = type(slots) == "table" and slots[1] or nil
+        local preview = rawget(_G, "selectConfigPanelOpen") == true
+        if preview or (type(firstGroup) == "table"
+           and type(firstGroup.available) == "table"
+           and #firstGroup.available > 1) then
+            local api = f_stageApi()
+            if api ~= nil and type(api.previewNativeSlot) == "function" then
+                local okS, errS = pcall(api.previewNativeSlot)
+            elseif type(slotCfg) == "table" and slotCfg.AnimData ~= nil then
+                pcall(main.f_animPosDraw, slotCfg.AnimData)
+            end
         end
     end
 
@@ -2967,6 +3093,314 @@ end
 -- previewDraw; native is reproduced here because the engine draws it inline in
 -- start.f_selectScreen.  f_stageStyleShown is defined with the stage helpers.
 local f_stageStyleShown
+-- Host-side fallback when the stage module's previewDraw returns nothing.
+-- Reads the same [Stage Sliding] numbers the panel edits so pos / spacing /
+-- scale / slot icon all match the rows.
+local function f_hostCfgNum(api, key, def)
+    if api ~= nil and type(api.setting) == "function" then
+        local v = api.setting(key)
+        if v ~= nil and tostring(v) ~= "" then
+            local n = tonumber(v)
+            if n ~= nil then return n end
+            -- "a,b" pair: return first number
+            local a = tostring(v):match("([%-%d%.]+)")
+            if a ~= nil then return tonumber(a) or def end
+        end
+    end
+    return def
+end
+
+local function f_hostCfgPair(api, key, defX, defY)
+    local dx, dy = defX, defY
+    if api ~= nil and type(api.setting) == "function" then
+        local v = api.setting(key)
+        if v ~= nil and tostring(v) ~= "" then
+            local a, b = tostring(v):match("([%-%d%.]+)%s*,%s*([%-%d%.]+)")
+            if a ~= nil then dx = tonumber(a) or dx end
+            if b ~= nil then dy = tonumber(b) or dy end
+        end
+    end
+    return dx, dy
+end
+
+-- Cached sliding cursor for the host fallback (SelectOptions.sff group 0).
+S._hostStageCursorSff = S._hostStageCursorSff or nil
+S._hostStageCursorAnim = S._hostStageCursorAnim or nil
+S._hostStageCursorTried = S._hostStageCursorTried or false
+
+local function f_hostDrawStageSlidingCursor(x, y, api)
+    if type(x) ~= "number" or type(y) ~= "number" then return end
+    if type(main) ~= "table" or type(main.f_animPosDraw) ~= "function" then return end
+    local anim = S._hostStageCursorAnim
+    if anim == nil and not S._hostStageCursorTried then
+        S._hostStageCursorTried = true
+        if type(sffNew) == "function" and type(animNew) == "function" then
+            local path = "external/mods/SelectOptions.sff"
+            -- try next to this module first
+            local modDir = rawget(_G, "__selectOptionsModDir")
+            if type(modDir) == "string" and modDir ~= "" then
+                path = modDir .. "SelectOptions.sff"
+            end
+            local ok, sff = pcall(sffNew, path)
+            if not ok or sff == nil then
+                ok, sff = pcall(sffNew, "external/mods/SelectOptions/SelectOptions.sff")
+            end
+            if ok and sff ~= nil then
+                local ticks = math.max(1, math.floor(f_hostCfgNum(api, "stage.sliding.cursor.time", 8)))
+                local air = "Loopstart\n0,0, 0,0, " .. ticks
+                    .. "\n0,1, 0,0, " .. ticks
+                    .. "\n0,2, 0,0, " .. ticks
+                local ok2, a = pcall(animNew, sff, air)
+                if ok2 and a ~= nil then
+                    S._hostStageCursorSff = sff
+                    S._hostStageCursorAnim = a
+                    anim = a
+                end
+            end
+        end
+    end
+    if anim == nil then return end
+    -- draw above stage portraits (pack uses layerno 2)
+    if type(animSetLayerno) == "function" then
+        local art = motif and motif.select_info and motif.select_info.stage
+                and motif.select_info.stage.portrait
+        pcall(animSetLayerno, anim, tonumber(art and art.layerno) or 2)
+    end
+    if type(animSetLocalcoord) == "function" then
+        pcall(animSetLocalcoord, anim, 1280, 720)
+    end
+    local k = f_hostCfgNum(api, "stage.sliding.cursor.scale", 1)
+    if type(animSetScale) == "function" then pcall(animSetScale, anim, k, k) end
+    local cx, cy = f_hostCfgPair(api, "stage.sliding.cursor.pos", -42, -2)
+    if type(animUpdate) == "function" then pcall(animUpdate, anim) end
+    pcall(main.f_animPosDraw, anim, x + cx, y + cy)
+end
+
+local function f_hostDrawStageGridPreview(shown)
+    if type(main) ~= "table" or type(main.f_animPosDraw) ~= "function" then return false end
+    local api = f_stageApi()
+    -- Prefer live cfg: ask the module to re-read so panel edits apply this frame
+    if api ~= nil and type(api.reload) == "function" then
+        pcall(api.reload)
+    end
+
+    local list = type(main.t_selectableStages) == "table" and main.t_selectableStages or {}
+    if #list == 0 and type(main.t_selStages) == "table" then
+        for i, st in pairs(main.t_selStages) do
+            local n = tonumber(i)
+            if n ~= nil and type(st) == "table" then list[#list + 1] = n end
+        end
+        table.sort(list)
+        if #list > 0 then main.t_selectableStages = list end
+    end
+    -- Build one cell per select.def SLOT (not per stage).  A multi-stage
+    -- slot { a, b, c } contributes a single cell showing available[slot].
+    local RANDOM = -1
+    local roster = {RANDOM}
+    local slots = type(main.t_selectableStageSlots) == "table" and main.t_selectableStageSlots or nil
+    if type(slots) == "table" and #slots > 0 then
+        for _, group in ipairs(slots) do
+            if type(group) == "table" and type(group.available) == "table" and #group.available > 0 then
+                local si = tonumber(group.slot) or 1
+                local ref = group.available[si] or group.available[1]
+                if ref ~= nil then roster[#roster + 1] = ref end
+            end
+        end
+    end
+    -- Fallback only when the engine has never built slots (panel opened before
+    -- stage select): one cell per flat stage entry.
+    if #roster <= 1 then
+        for _, ref in ipairs(list) do roster[#roster + 1] = ref end
+    end
+    if #roster <= 1 then return false end
+
+    local info = type(motif) == "table" and motif.select_info or nil
+    local stg = type(info) == "table" and info.stage or nil
+    local art = type(stg) == "table" and stg.portrait or nil
+
+    local posX, posY = f_hostCfgPair(api, "stage.sliding.pos", 285, 200)
+    local right = math.max(0, math.floor(f_hostCfgNum(api, "stage.sliding.right", 2)))
+    local down  = math.max(0, math.floor(f_hostCfgNum(api, "stage.sliding.down", 2)))
+    local pitchX = f_hostCfgNum(api, "stage.sliding.spacing.x", 240)
+    local pitchY = f_hostCfgNum(api, "stage.sliding.spacing.y", 100)
+    local scale  = f_hostCfgNum(api, "stage.sliding.portrait.scale", 1)
+    if scale <= 0 then scale = 1 end
+    local offX, offY = f_hostCfgPair(api, "stage.sliding.portrait.pos", 0, 0)
+
+    -- direction: "right" grows columns (window height fixed); "down" grows rows
+    local dirRaw = ""
+    if api ~= nil and type(api.setting) == "function" then
+        dirRaw = string.lower(tostring(api.setting("stage.sliding.direction") or ""))
+    end
+    local dirRight = (dirRaw:find("right", 1, true) or dirRaw:find("horizontal", 1, true)
+        or dirRaw:find("columns", 1, true)) and true or false
+
+    -- order: "up" fills a column first; otherwise fills a row first (left)
+    local ordRaw = ""
+    if api ~= nil and type(api.setting) == "function" then
+        ordRaw = string.lower(tostring(api.setting("stage.sliding.order") or ""))
+    end
+    local orderUp = (ordRaw:find("up", 1, true) or ordRaw:find("vertical", 1, true)
+        or ordRaw:find("column", 1, true)) and true or false
+
+    local winW = right + 1
+    local winH = down + 1
+    local n = #roster
+    local totalCols, totalRows
+    if dirRight then
+        totalRows = winH
+        totalCols = math.max(1, math.ceil(n / winH))
+    else
+        totalCols = winW
+        totalRows = math.max(1, math.ceil(n / winW))
+    end
+    -- preview shows the walking window from the origin (cursor on first cell)
+    local viewCols = winW
+    local viewRows = winH
+
+    local lc = type(motif) == "table" and motif.info and motif.info.localcoord
+    local lw = (type(lc) == "table" and tonumber(lc[1])) or 1280
+    local lh = (type(lc) == "table" and tonumber(lc[2])) or 720
+
+    local function indexAt(cx, cy)
+        if cx < 0 or cy < 0 or cx >= totalCols or cy >= totalRows then return nil end
+        local i
+        if orderUp then
+            i = cx * totalRows + cy + 1
+        else
+            i = cy * totalCols + cx + 1
+        end
+        if i < 1 or i > n then return nil end
+        return i
+    end
+
+    local drawn = 0
+    local firstX, firstY = nil, nil
+
+    for cy = 0, viewRows - 1 do
+        for cx = 0, viewCols - 1 do
+            local i = indexAt(cx, cy)
+            if i ~= nil then
+                local ref = roster[i]
+                local x = posX + cx * pitchX + offX
+                local y = posY + cy * pitchY + offY
+                if firstX == nil then firstX, firstY = x, y end
+
+                local anim = nil
+                local st = nil
+                if ref == RANDOM then
+                    -- screenpack random cell (spr 111,0 on ikemen1)
+                    local rnd = type(art) == "table" and art.random or nil
+                    local originalRandom = stageMotifOriginal
+                        and stageMotifOriginal.portrait
+                        and stageMotifOriginal.portrait.random or nil
+                    anim = (type(rnd) == "table" and rnd.AnimData)
+                        or (type(originalRandom) == "table" and originalRandom.AnimData)
+                    if anim == nil and type(stg) == "table" and type(stg.random) == "table" then
+                        anim = stg.random.AnimData
+                    end
+                    -- carousel hide-path nils AnimData; rebuild from spr
+                    if anim == nil and type(rnd) == "table" and type(animNew) == "function" then
+                        local spr = motif and motif.files and motif.files.spr_data or nil
+                        local sg, sn = 111, 0
+                        if type(rnd.spr) == "table" then
+                            sg = tonumber(rnd.spr[1]) or sg
+                            sn = tonumber(rnd.spr[2]) or sn
+                        end
+                        if spr ~= nil then
+                            local okA, a = pcall(animNew, spr, string.format("%d,%d, 0,0, -1", sg, sn))
+                            if okA and a ~= nil then
+                                anim = a
+                                rnd.AnimData = a
+                                local originalBox = stageMotifOriginal
+                                    and stageMotifOriginal.portrait
+                                    and stageMotifOriginal.portrait.random or rnd
+                                if type(animSetPos) == "function" then
+                                    local offset = originalBox and originalBox.offset
+                                    pcall(animSetPos, a,
+                                        tonumber(offset and offset[1]) or 0,
+                                        tonumber(offset and offset[2]) or 0)
+                                end
+                            end
+                        end
+                    end
+                    if anim ~= nil and type(animSetScale) == "function" then
+                        local bx, by = 1, 1
+                        local randomBox = type(rnd) == "table" and rnd or originalRandom
+                        if type(randomBox) == "table" and type(randomBox.scale) == "table" then
+                            bx = tonumber(randomBox.scale[1]) or 1
+                            by = tonumber(randomBox.scale[2]) or bx
+                        end
+                        pcall(animSetScale, anim, bx * scale, by * scale)
+                    end
+                else
+                    st = type(main.t_selStages) == "table" and main.t_selStages[ref] or nil
+                    if type(st) == "table" then
+                        if (st.anim_data == nil or not st.anim_data_ready)
+                           and type(main.f_materializeStagePortrait) == "function" then
+                            pcall(main.f_materializeStagePortrait, ref)
+                        end
+                        if type(main.f_preloadBoostStage) == "function" then
+                            pcall(main.f_preloadBoostStage, ref)
+                        end
+                        anim = st.anim_data
+                        if anim == nil and type(art) == "table" and type(art.loading) == "table" then
+                            anim = art.loading.AnimData
+                        end
+                        if anim ~= nil and type(animSetScale) == "function" then
+                            local bx, by = f_hostCfgPair(api, "stage.portrait.scale", 0.25, 0.25)
+                            if type(art) == "table" and type(art.scale) == "table" then
+                                bx = tonumber(art.scale[1]) or bx
+                                by = tonumber(art.scale[2]) or bx
+                            end
+                            local motLC = lw
+                            local stageLC = tonumber(st.localcoord) or motLC
+                            if stageLC <= 0 then stageLC = motLC end
+                            local mul = (tonumber(st.portraitscale) or 1) * motLC / stageLC
+                            pcall(animSetScale, anim, bx * mul * scale, by * mul * scale)
+                        end
+                    end
+                end
+
+                if anim ~= nil then
+                    if type(animSetWindow) == "function" then
+                        pcall(animSetWindow, anim, 0, 0, lw, lh)
+                    end
+                    if ref == RANDOM then
+                        local originalRandom = stageMotifOriginal
+                            and stageMotifOriginal.portrait
+                            and stageMotifOriginal.portrait.random or nil
+                        local randomBox = type(art) == "table" and art.random or originalRandom
+                        local randomOffset = type(randomBox) == "table"
+                            and randomBox.offset or nil
+                        local portraitOffset = type(art) == "table" and art.offset or nil
+                        local randomX, randomY = f_hostCfgPair(api, "stage.sliding.random.pos", 0, 0)
+                        if type(animSetPos) == "function" then
+                            pcall(animSetPos, anim,
+                                x + offX + randomX
+                                    + (tonumber(randomOffset and randomOffset[1]) or 0)
+                                    - (tonumber(portraitOffset and portraitOffset[1]) or 0),
+                                y + offY + randomY
+                                    + (tonumber(randomOffset and randomOffset[2]) or 0)
+                                    - (tonumber(portraitOffset and portraitOffset[2]) or 0))
+                        end
+                        pcall(main.f_animPosDraw, anim)
+                    else
+                        pcall(main.f_animPosDraw, anim, x, y)
+                    end
+                    drawn = drawn + 1
+                end
+            end
+        end
+    end
+
+    -- cursor on first cell (RANDOM)
+    if firstX ~= nil then
+        pcall(f_hostDrawStageSlidingCursor, firstX, firstY, api)
+    end
+    return drawn > 0
+end
+
 local function f_drawStagePreview()
     local api = f_stageApi()
     local shown = f_stageStyleShown()
@@ -2987,34 +3421,71 @@ local function f_drawStagePreview()
             plog("seeded t_selectableStages count=" .. tostring(#built))
         end
     end
+    -- Sliding/carousel stage grids are built from t_selectableStageSlots (one
+    -- menu position per select.def slot).  The character-select path never
+    -- builds that table, so the panel preview would draw nothing until the
+    -- player had opened the real stage screen once.  Synthesize a 1:1 slot
+    -- list from t_selectableStages when the engine has not done it yet.
+    if type(main) == "table"
+       and (type(main.t_selectableStageSlots) ~= "table" or #main.t_selectableStageSlots == 0) then
+        -- Prefer the engine's own builder so multi-stage slot { } groups from
+        -- select.def are preserved; 1:1 seeding is only the last resort.
+        if type(main.f_updateSelectableStages) == "function" then
+            pcall(main.f_updateSelectableStages)
+        elseif type(start) == "table" and type(start.f_updateSelectableStages) == "function" then
+            pcall(start.f_updateSelectableStages)
+        end
+        if (type(main.t_selectableStageSlots) ~= "table" or #main.t_selectableStageSlots == 0)
+           and type(main.t_selectableStages) == "table" and #main.t_selectableStages > 0 then
+            local slots = {}
+            for _, ref in ipairs(main.t_selectableStages) do
+                slots[#slots + 1] = {available = {ref}, slot = 1}
+            end
+            main.t_selectableStageSlots = slots
+            plog("seeded t_selectableStageSlots 1:1 count=" .. tostring(#slots))
+        end
+    end
     if shown == "carousel" or shown == "sliding" then
-        if api == nil then
-            dbg("stage preview: style=" .. tostring(shown) .. " but stageCarouselConfig is nil (module did not load)")
-            plog("stage preview: api=nil (module not loaded)")
-        elseif type(api.previewDraw) ~= "function" then
-            dbg("stage preview: stageCarouselConfig has no previewDraw")
-            plog("stage preview: no previewDraw")
-        else
+        local drew = false
+        if api ~= nil and type(api.previewDraw) == "function" then
             local ok, drawn = pcall(api.previewDraw, shown)
-            if ok and drawn then return true end
+            if ok and drawn then drew = true end
             if not ok then
                 dbg("stage " .. tostring(shown) .. " preview failed: " .. tostring(drawn))
                 plog("stage previewDraw error: " .. tostring(drawn))
-            else
-                dbg("stage " .. tostring(shown) .. " previewDraw returned false (empty grid or stages not ready?)")
+            elseif not drawn then
+                dbg("stage " .. tostring(shown) .. " previewDraw returned false")
                 plog("stage previewDraw=false stages="
                     .. tostring(type(main) == "table" and type(main.t_selectableStages) == "table"
                         and #main.t_selectableStages or 0))
             end
+        else
+            dbg("stage preview: api missing for style=" .. tostring(shown))
+            plog("stage preview: api=nil style=" .. tostring(shown))
         end
+        -- Host fallback: the isolated stage module can init/draw on the real
+        -- stage screen but still return false here (panel is on char select).
+        -- Paint a simple grid so the user can at least see and tune stages.
+        if not drew then
+            local okH, didH = pcall(f_hostDrawStageGridPreview, shown)
+            if okH and didH then
+                drew = true
+                plog("stage host fallback grid drew style=" .. tostring(shown))
+            elseif not okH then
+                plog("stage host fallback error: " .. tostring(didH))
+            end
+        end
+        if shown == "sliding" and api ~= nil
+           and type(api.previewSlidingSlot) == "function" then
+            local okSlot, slotErr = pcall(api.previewSlidingSlot)
+            if not okSlot then plog("stage sliding slot preview error: " .. tostring(slotErr)) end
+        end
+        return true
     end
-    -- the carousel parks the motif's stage area off-screen while it is active;
-    -- the module lends the screenpack values back for this call when it can
+    -- Native / classic stage block
     local drawFn = f_drawNativeStage
     local ok, err
     if api ~= nil and type(api.previewNative) == "function" then
-        -- the module is told which style is painted so it can lend the [Native
-        -- stage] placement that belongs to it
         ok, err = pcall(api.previewNative, drawFn, shown)
     else
         ok, err = pcall(drawFn)
@@ -3062,6 +3533,10 @@ local function f_nativePreviewSig()
     add(g.bg and g.bg.scale)
     add(g.cursor and g.cursor.scale)
     parts[#parts + 1] = tostring(cfg.cellProjection)
+    if type(Ntv.f_nativeEmptyBoxes) == "function" then
+        local se, mv = Ntv.f_nativeEmptyBoxes()
+        parts[#parts + 1] = tostring(se) .. tostring(mv)
+    end
     local info = type(motif) == "table" and motif.select_info or nil
     add(info and info.pos)
     add(info and info.rows)
@@ -3227,6 +3702,11 @@ local function f_warmStyle(name)
     -- that hides select.def newlines — every group then sits on one row.
     -- Always force a rebuild with the engine's raw f_selGrid in that case.
     local force = (activeStyle == "classic" and name ~= "classic")
+    -- A carousel built once before the roster/newline table was ready keeps a
+    -- single-row grid forever, and the early return below would never fix it.
+    -- A select.def with newline groups always has more than one row, so that
+    -- state must force a rebuild.
+    if name == "carousel" and (rows == nil or rows <= 1) then force = true end
     if rows ~= nil and rows > 0 and not force then return end
     if type(main.t_selGrid) ~= "table" or #main.t_selGrid == 0 then return end
     local keepSel, keepSlot = start.f_selGrid, start.f_slotSelected
@@ -3344,7 +3824,24 @@ local function f_carDefLoad(force)
     local lines = {}
     for line in (raw .. "\n"):gmatch("(.-)\r?\n") do lines[#lines + 1] = line end
     if #lines > 0 and lines[#lines] == "" then table.remove(lines) end
-    lines = f_compactBlankLines(lines)
+    -- Drop stray lines that are neither blank, nor a section header, nor a
+    -- comment, nor a "key = value" pair (e.g. bare numbers such as "4"/"54"
+    -- that have been observed accumulating at EOF).  Otherwise they are kept by
+    -- f_compactBlankLines and re-written on every save, piling up and breaking
+    -- the parameter lines that follow.
+    local cleaned = {}
+    for _, ln in ipairs(lines) do
+        local t = f_trim(ln)
+        local keep = (t == "") or (t:sub(1, 1) == ";") or (t:match("^%[") ~= nil)
+        if not keep and t:find("=", 1, true) ~= nil then
+            local key = f_trim(t:match("^([^=]*)") or "")
+            -- drop keys that are empty or start with a separator (garbage like
+            -- ".pos = ..."), keeping only well-formed "name = value" pairs
+            if key ~= "" and not key:match("^[%.%s]") then keep = true end
+        end
+        if keep then cleaned[#cleaned + 1] = ln end
+    end
+    lines = f_compactBlankLines(cleaned)
     carDef.lines = lines
     carDef.index = f_carDefIndex(lines)
     return true
@@ -3441,6 +3938,10 @@ end
 -- rows backed by an empty section -- the Native ones -- start persisting on the
 -- first edit instead of silently doing nothing.
 local function f_carDefAppend(tg, text, doc)
+    if type(tg) ~= "table" or type(tg.section) ~= "string" or tg.section == ""
+       or type(tg.key) ~= "string" or tg.key == "" then
+        return false
+    end
     local secLine = nil
     for i, line in ipairs(doc.lines) do
         local sn = line:match("^%s*%[%s*([^%]]+)%s*%]")
@@ -3472,6 +3973,10 @@ local function f_carDefAppend(tg, text, doc)
 end
 
 local function f_carDefWrite(tg, valText, fillText)
+    if type(tg) ~= "table" or type(tg.section) ~= "string" or tg.section == ""
+       or type(tg.key) ~= "string" or tg.key == "" then
+        return false
+    end
     local doc = tg.native and nativeDef or carDef
     if tg.native and not f_nativeDefLoad() then return false end
     local k = tg.section .. "|" .. tg.key .. "#" .. (tg.occ or 1)
@@ -3552,7 +4057,17 @@ local function f_carDefWriteNow(native)
     -- only our own system.def is tidied; the screenpack's native def keeps its
     -- layout and is just written without the table.concat that can overflow
     if not native then
-        doc.lines = f_compactBlankLines(doc.lines)
+        local cleaned = {}
+        for _, ln in ipairs(doc.lines) do
+            local t = f_trim(ln)
+            local keep = (t == "") or (t:sub(1, 1) == ";") or (t:match("^%[") ~= nil)
+            if not keep and t:find("=", 1, true) ~= nil then
+                local key = f_trim(t:match("^([^=]*)") or "")
+                if key ~= "" and not key:match("^[%.%s]") then keep = true end
+            end
+            if keep then cleaned[#cleaned + 1] = ln end
+        end
+        doc.lines = f_compactBlankLines(cleaned)
         doc.index = f_carDefIndex(doc.lines)
     end
     local ok = pcall(function()
@@ -3825,7 +4340,7 @@ Ntv.f_nativeSeed = function()
     go.portrait.scale = numPair("Native general off", "portrait.scale", pdef[1] or 1, pdef[2] or pdef[1] or 1)
     -- The RANDOM cell defaults to the same 1:1 base as the portraits when the
     -- key is missing.
-    go.random.scale = numPair("Native general off", "random.scale", 1, 1)
+    go.random.scale = numPair("Native general off", "random.scale", 0.25, 0.25)
     go.random.pos = {
         num("Native general off", "random.pos", 1, 0),
         num("Native general off", "random.pos", 2, 0),
@@ -3912,7 +4427,7 @@ Ntv.f_nativeRowBreaks = function()
         elseif section then
             if lc:match('^%s*exclude%s*=%s*1') or lc:match(',%s*exclude%s*=%s*1') then
                 return reject("select.def uses exclude=1 entries")
-            elseif lc:match('^%s*slot%s*=%s*{%s*$') then
+            elseif lc:match('^%s*slot%s*=*%s*{%s*$') then
                 slot = true
             elseif slot and lc:match('^%s*}%s*$') then
                 slot = false
@@ -4177,6 +4692,10 @@ Ntv.native.rawToCell = rawToCell
 end
 
 Ntv.f_nativeInstallResolvers = function()
+    -- the panel edits these two while the engine is not looking; the watcher
+    -- calls this every frame of the select screen, so the motif always carries
+    -- the current values for the list builder and for cell movement
+    Ntv.f_nativeApplyEmptyBoxes()
     if type(start) ~= "table" then return end
     if Ntv.native.selGridResolver == nil then
         local base = engine and engine.fns.f_selGrid
@@ -4199,6 +4718,14 @@ Ntv.f_nativeInstallResolvers = function()
                 if type(Ntv.native.cellMap) == "table" then
                     raw = Ntv.native.cellMap[cell]
                     if raw == nil then return false, false end
+                end
+                -- With allow.empty.spaces there is no cellMap and the displayed
+                -- index can point past the raw roster (empty/newline cells), so
+                -- the engine would index nil.chars and crash.
+                if type(main) ~= "table" or type(main.t_selGrid) ~= "table"
+                   or type(main.t_selGrid[raw]) ~= "table"
+                   or type(main.t_selGrid[raw].chars) ~= "table" then
+                    return false, false
                 end
                 return slotBase(raw, ...)
             end
@@ -4251,6 +4778,7 @@ end
 -- Applies the native rows to the engine: active style and every edit while it
 -- is the one on screen go through here.
 Ntv.f_nativeActivate = function()
+    Ntv.f_nativeApplyEmptyBoxes()
     local rows, cols = Ntv.f_nativeShape()
     local p = Ntv.f_nativePlayers() or Ntv.native.players
     local pos = p.main.pos
@@ -4496,6 +5024,9 @@ end
 --     the engine would have built it on a flat pack, at the motif's own scale
 -- motif.select_info.cell is never written (that caused the gopher-lua crash).
 Ntv.f_nativeDrawList = function()
+    -- the engine builder reads the empty-box flags from the motif, and the panel
+    -- preview calls this straight from the menu loop, so refresh them here
+    Ntv.f_nativeApplyEmptyBoxes()
     -- Use the engine builder that pads missing cells (safeUpdateDrawList).
     -- The pristine snapshot returns an empty list on the select screen when
     -- the JSON boot path is used, leaving no slots at all.
@@ -4658,14 +5189,16 @@ Ntv.f_nativeDrawList = function()
     local localcoordHeight = 0
     local perspectiveReference = 1
     local packRowShift = 0
-    -- Reference offset of the vertical comp, in the 1280x720 space: how far
-    -- above where Native draws the grid the reference grid sits.  It is NOT
-    -- read from the screenpack's [Select Info] pos any more -- the module now
-    -- supplies the whole cell.*-N fan and the grid anchor itself, so every
-    -- pack (1280x720 or 384x224) must get the same reference or the rows come
-    -- out at different heights.  -45 is the value Ikemen1 always used
-    -- (pos 525,195 against the Native anchor 240): it shrinks each row ~5%
-    -- and that is what keeps the fan from overlapping.
+    -- Fallback reference offset of the vertical comp, in the 1280x720 space:
+    -- how far above where Native draws the grid the pack's own grid sat.  The
+    -- real value is measured every rebuild as  pack select pos - Native anchor
+    -- (see below), because the cell.*-N fan was tuned with the grid drawn at
+    -- the pack's [Select Info] pos: each row's height is compensated against
+    -- that position or the pitch no longer matches the cells.  It used to be
+    -- the fixed -45 (Ikemen1: pack 195 against the old Native anchor 240), so
+    -- moving the Native anchor up left the compensation 50px off and every row
+    -- came out ~5% short -- the rows opened gaps that Sliding (which measures
+    -- this per row) never showed.  -45 stays only as the pack-less fallback.
     local vcompRefShift = -45
     local gridSpacingExtra = (type(g) == "table") and (tonumber(g.spacing) or 0) or 0
     local nativeAnchorY = 0
@@ -4695,9 +5228,16 @@ Ntv.f_nativeDrawList = function()
             local refH = tonumber(refLC[2]) or 720
             perspectiveReference = refW
             if refW * 3 > refH * 4 then perspectiveReference = refH * 4 / 3 end
-            -- Pack-independent: the reference no longer follows the pack's own
-            -- select pos (see vcompRefShift above).
-            packRowShift = vcompRefShift
+            -- Follow both ends: the pack's own select pos (where the fan was
+            -- tuned) minus the Y the panel currently draws the grid at.  On
+            -- Ikemen1 with the anchor at 240 this is exactly the old -45; with
+            -- the anchor raised to 190 it becomes +5, so no artificial shrink
+            -- is applied and the rows keep the pitch they were designed for.
+            if packY ~= nil then
+                packRowShift = packY - nativeAnchorY
+            else
+                packRowShift = vcompRefShift
+            end
         else
             verticalCompEnabled = false
         end
@@ -4722,7 +5262,8 @@ Ntv.f_nativeDrawList = function()
         end
         table.sort(compRows, function(a, b) return a[1] < b[1] end)
     end
-    if type(selectBootLog) == "function" then
+    if type(selectBootLog) == "function" and (S.geoLogCount or 0) < 6 then
+        S.geoLogCount = (S.geoLogCount or 0) + 1
         local lc = type(motif) == "table" and motif.info and motif.info.localcoord or nil
         local y1 = compRows[1] and compRows[1][1] or 0
         local y2 = compRows[2] and compRows[2][1] or 0
@@ -5172,7 +5713,7 @@ Ntv.f_nativeDrawList = function()
     if type(selectBootLog) == "function" then
         local n = #list
         -- Always log tiny lists (the disappearance case). Cap noisy full lists.
-        local should = n < 20 or (S.drawLogCount or 0) < 6
+        local should = (S.drawLogCount or 0) < 40 and (n < 20 or (S.drawLogCount or 0) < 6)
         if should then
             S.drawLogCount = (S.drawLogCount or 0) + 1
             local first = list[1] or {}
@@ -5273,17 +5814,18 @@ local function f_carSideRows(side)
         return r
     end
     local rows = {
-        num("posx", "Main position X:", {"main", "pos", 1}, "main.pos", 1),
-        num("posy", "Main position Y:", {"main", "pos", 2}, "main.pos", 2),
-        -- Cap each at 9; Menu.f_carApplyN also enforces up+down <= 9 so the
-        -- cross always fits the 10 cell.*-N projection rows (0..9).
-        num("uprows", "Up rows Number:", {"up", "rows"}, "up.rows", nil, 0, 9),
-        num("downrows", "Down rows Number:", {"down", "rows"}, "down.rows", nil, 0, 9),
+        num("posx", "Main offset X:", {"main", "pos", 1}, "main.pos", 1),
+        num("posy", "Main offset Y:", {"main", "pos", 2}, "main.pos", 2),
+        -- No upper bound: the projection mapper clamps each drawn row to the
+        -- available cell.*-N table rows and spaces any overflow with the last
+        -- real pitch, so a fan taller than ten rows is safe.
+        num("uprows", "Up rows Number:", {"up", "rows"}, "up.rows", nil, 0, nil),
+        num("downrows", "Down rows Number:", {"down", "rows"}, "down.rows", nil, 0, nil),
         num("left", "Main left columns number:", {"main", "left"}, "main.left", nil, 0, 30),
         num("right", "Right columns number:", {"main", "right"}, "main.right", nil, 0, 30),
         -- Fine nudge for the cursor icon only; the grid stays where it is.
         -- Lets you line the red box up with the cell without moving the fan.
-        num("cursorx", "Cursor position X:", {"cursor", "pos", "x", 1}, "cursor.pos.x",
+        num("cursorx", "Cursor offset X:", {"cursor", "pos", "x", 1}, "cursor.pos.x",
             nil, -500, 500),
         num("upleft", "Up line 1 left columns number:", {"up", "left", 1}, "up.left", 1, 0, 30),
         num("upright", "Up line 1 right columns number:", {"up", "right", 1}, "up.right", 1, 0, 30),
@@ -5369,35 +5911,56 @@ local function f_generalRows(style)
             1, 0, 100, 0.05),
         row("rscaley", "Random scale Y:", {"general", "random", "scale", 2}, "random.scale",
             2, 0, 100, 0.05),
+
         -- RANDOM cell nudge from its slot, one pair per player: every pane draws
         -- its own RANDOM sprite, so P1 can be centred without touching P2 (the
         -- portraits keep using "Portraits position X/Y").
-        row("rposx1", (style == "native") and "Random Position X:" or "P1 random position X:", {"general", "random", "pos", 1}, "random.pos",
+        row("rposx1", (style == "native") and "Random Offset X:" or "P1 random offset X:", {"general", "random", "pos", 1}, "random.pos",
             1, -1000, 1000, 1),
-        row("rposy1", (style == "native") and "Random Position Y:" or "P1 random position Y:", {"general", "random", "pos", 2}, "random.pos",
+        row("rposy1", (style == "native") and "Random Offset Y:" or "P1 random offset Y:", {"general", "random", "pos", 2}, "random.pos",
             2, -1000, 1000, 1),
-        ((style ~= "native") and row("rposx2", "P2 random position X:", {"general", "random", "pos", 3}, "random.pos",
+        ((style ~= "native") and row("rposx2", "P2 random offset X:", {"general", "random", "pos", 3}, "random.pos",
             3, -1000, 1000, 1) or nil),
-        ((style ~= "native") and row("rposy2", "P2 random position Y:", {"general", "random", "pos", 4}, "random.pos",
+        ((style ~= "native") and row("rposy2", "P2 random offset Y:", {"general", "random", "pos", 4}, "random.pos",
             4, -1000, 1000, 1) or nil),
         row("bgscalex", "Background scale X:", {"general", "bg", "scale", 1}, "bg.scale",
             1, 0, 100, 0.05),
         row("bgscaley", "Background scale Y:", {"general", "bg", "scale", 2}, "bg.scale",
             2, 0, 100, 0.05),
-        row("px", "Portraits position X:", {"general", "portrait", "pos", 1}, "portrait.pos",
+        row("px", "Portraits offset X:", {"general", "portrait", "pos", 1}, "portrait.pos",
             1, -2000, 2000, 1),
-        row("py", "Portraits position Y:", {"general", "portrait", "pos", 2}, "portrait.pos",
+        row("py", "Portraits offset Y:", {"general", "portrait", "pos", 2}, "portrait.pos",
             2, -2000, 2000, 1),
         row("cellSizeX", "Cell Size X:", {"general", "cellSize", 1}, "cell.size", 1, -100, 100, 1),
         row("cellSizeY", "Cell Size Y:", {"general", "cellSize", 2}, "cell.size", 2, -100, 100, 1),
+
     }
+    -- Empty-cell behaviour: four separate variables (ON/OFF per style).
+    if style == "sliding" then
+        rows[#rows + 1] = {
+            kind = "bool", k = "sl_showempty", label = "Show empty boxes:",
+            live = {{"general", "showemptyboxes"}},
+            def = {{section = "Sliding general", key = "showemptyboxes"}},
+            liveOff = {{"generalOff", "showemptyboxes"}},
+            defOff = {{section = "Sliding general off", key = "showemptyboxes"}},
+            style = "sliding", valueLabels = {"ON", "OFF"},
+        }
+        rows[#rows + 1] = {
+            kind = "bool", k = "sl_moveempty", label = "Move over empty boxes:",
+            live = {{"general", "moveoveremptyboxes"}},
+            def = {{section = "Sliding general", key = "moveoveremptyboxes"}},
+            liveOff = {{"generalOff", "moveoveremptyboxes"}},
+            defOff = {{section = "Sliding general off", key = "moveoveremptyboxes"}},
+            style = "sliding", valueLabels = {"ON", "OFF"},
+        }
+    end
     -- Sliding only: the fine per-player X nudge for the cursor icon.  projOnly
     -- hides it while Cell Projection is OFF (the flat cursor is already right).
     if style == "sliding" then
-        table.insert(rows, 3, f_numRow("sl_p1_cursorx", "P1 cursor position X:",
+        table.insert(rows, 3, f_numRow("sl_p1_cursorx", "P1 cursor offset X:",
             {{"p1", "cursor", "pos", "x", 1}},
             {{section = "Sliding p1", key = "cursor.pos.x"}}, -500, 500, 1, "sliding", true))
-        table.insert(rows, 4, f_numRow("sl_p2_cursorx", "P2 cursor position X:",
+        table.insert(rows, 4, f_numRow("sl_p2_cursorx", "P2 cursor offset X:",
             {{"p2", "cursor", "pos", "x", 1}},
             {{section = "Sliding p2", key = "cursor.pos.x"}}, -500, 500, 1, "sliding", true))
     end
@@ -5489,10 +6052,10 @@ local function f_slidingPlayerRows()
         -- column at a time (the partial edge is the last column).
         opt("order", "Chars order:", "charsorder", "chars.order",
             {"Left > Right", "Up > Down"}, "Left > Right"),
-        pos("p1", 1, "P1 Main position X:"),
-        pos("p1", 2, "P1 Main position Y:"),
-        pos("p2", 1, "P2 Main position X:"),
-        pos("p2", 2, "P2 Main position Y:"),
+        pos("p1", 1, "P1 Main offset X:"),
+        pos("p1", 2, "P1 Main offset Y:"),
+        pos("p2", 1, "P2 Main offset X:"),
+        pos("p2", 2, "P2 Main offset Y:"),
         shared("downrows", "Down rows Number:", {"down", "rows"}, "down.rows", 0, 30),
         -- columns added to the LEFT of main.pos: they take negative offsets, so
         -- the anchor keeps its place and the pane grows sideways
@@ -5510,13 +6073,9 @@ local function f_slidingPlayerRows()
         -- column never slides when the counts change
         sharedBool("center", "Left/right around flat column:", {"main", "center"}, "main.center"),
     }
-    -- wire up liveOff/defOff for the two Cell Size rows just added
-    local csX = rows[#rows - 3]
-    local csY = rows[#rows - 2]
-    csX.liveOff = {{"generalOff", "cellSize", 1}}
-    csX.defOff = {{section = "Sliding general off", key = "cell.size", comp = 1}}
-    csY.liveOff = {{"generalOff", "cellSize", 2}}
-    csY.defOff = {{section = "Sliding general off", key = "cell.size", comp = 2}}
+    -- Cell Size rows already carry their OFF targets from f_generalRows("sliding").
+    -- Do NOT index rows[#rows-N] here: that hit Left/Right columns and made
+    -- "Right columns number" write into cell.size component 2 (Cell Size Y).
     -- projcol ON/OFF separate per side
     local pcX = rows[#rows - 1]
     pcX.liveOff = {{"p1Off", "main", "projcol"}, {"p2Off", "main", "projcol"}}
@@ -5556,8 +6115,8 @@ local function f_nativePlayerRows()
         return r
     end
     return {
-        row("posx", "Main position X:", {"main", "pos", 1}, "main.pos", 1, -2000, 2000),
-        row("posy", "Main position Y:", {"main", "pos", 2}, "main.pos", 2, -2000, 2000),
+        row("posx", "Main offset X:", {"main", "pos", 1}, "main.pos", 1, -2000, 2000),
+        row("posy", "Main offset Y:", {"main", "pos", 2}, "main.pos", 2, -2000, 2000),
         row("downrows", "Down rows Number:", {"down", "rows"}, "down.rows", nil, 0, 30),
         -- columns added to the left of the anchor cell: negative x offsets, so
         -- the anchor stays put and the grid grows leftwards
@@ -5721,6 +6280,47 @@ nativePlayerRows[#nativePlayerRows + 1] = {
     def = {{section = "Native general", key = "allow.empty.spaces"}},
     style = "classic",
 }
+-- Empty-box options for the Native grid, separate values for ON/OFF.
+nativePlayerRows[#nativePlayerRows + 1] = {
+    kind = "bool", k = "nt_showempty", label = "Show empty boxes:",
+    live = {{"general", "showemptyboxes"}},
+    def = {{section = "Native general", key = "showemptyboxes"}},
+    liveOff = {{"generalOff", "showemptyboxes"}},
+    defOff = {{section = "Native general off", key = "showemptyboxes"}},
+    style = "classic", valueLabels = {"ON", "OFF"},
+}
+nativePlayerRows[#nativePlayerRows + 1] = {
+    kind = "bool", k = "nt_moveempty", label = "Move over empty boxes:",
+    live = {{"general", "moveoveremptyboxes"}},
+    def = {{section = "Native general", key = "moveoveremptyboxes"}},
+    liveOff = {{"generalOff", "moveoveremptyboxes"}},
+    defOff = {{section = "Native general off", key = "moveoveremptyboxes"}},
+    style = "classic", valueLabels = {"ON", "OFF"},
+}
+-- Native-only Cell Size / Spacing rows, with their own keys (not the
+-- carousel/sliding ones).  Appended here so they always show in Players.
+do
+    local function nrow(k, label, path, key, comp, lo, hi, step)
+        local r = f_numRow("nt_" .. k, label, {{"general", path, comp}},
+            {{section = "Native general", key = key, comp = comp}},
+            lo, hi, step, "classic")
+        local offPath = {"generalOff", path, comp}
+        r.liveOff = {offPath}
+        r.defOff = {{section = "Native general off", key = key, comp = comp}}
+        return r
+    end
+    nativePlayerRows[#nativePlayerRows + 1] = nrow("cellSizeX", "Cell Size X:",
+        "cellSize", "cell.size", 1, -100, 100, 1)
+    nativePlayerRows[#nativePlayerRows + 1] = nrow("cellSizeY", "Cell Size Y:",
+        "cellSize", "cell.size", 2, -100, 100, 1)
+    local spacingRow = f_numRow("nt_spacing", "Spacing:",
+        {{"general", "spacing"}},
+        {{section = "Native general", key = "spacing"}},
+        -1000, 1000, 1, "classic")
+    spacingRow.liveOff = {{"generalOff", "spacing"}}
+    spacingRow.defOff = {{section = "Native general off", key = "spacing"}}
+    nativePlayerRows[#nativePlayerRows + 1] = spacingRow
+end
 local NATIVE_CATS = {
     {k = "players", label = "Players", rows = nativePlayerRows},
 }
@@ -5952,9 +6552,9 @@ end
 local STAGE_CATS = {
     {k = "st_basic", label = "Basic", rows = {
         -- grid
-        f_stageNum("posx", "Main position X:", "Stage select", "stage.pos", 1,
+        f_stageNum("posx", "Main offset X:", "Stage select", "stage.pos", 1,
             -2000, 2000, 1, 640, "640, 707"),
-        f_stageNum("posy", "Main position Y:", "Stage select", "stage.pos", 2,
+        f_stageNum("posy", "Main offset Y:", "Stage select", "stage.pos", 2,
             -2000, 2000, 1, 707, "640, 707"),
         f_stageNum("uprows", "Up rows Number:", "Carousel", "STAGE_ROWS_UP", nil, 0, 10, 1, 2),
         f_stageNum("downrows", "Down rows Number:", "Carousel", "STAGE_ROWS_DOWN", nil, 0, 10, 1, 2),
@@ -5968,24 +6568,47 @@ local STAGE_CATS = {
         f_stageRow("pscale", "Portrait scale:", {
             {section = "Stage portraits", key = "stage.portrait.scale", comp = 1},
             {section = "Stage portraits", key = "stage.portrait.scale", comp = 2},
-        }, 0, 100, 0.1, 0.25, "0.25, 0.25"),
-        f_stageNum("px", "Portraits position X:", "Carousel", "STAGE_EXTRA_OFFSET_X",
+        }, 0, 100, 0.01, 0.25, "0.25, 0.25"),
+        f_stageNum("px", "Portraits offset X:", "Carousel", "STAGE_EXTRA_OFFSET_X",
             nil, -2000, 2000, 1, 0),
-        f_stageNum("py", "Portraits position Y:", "Carousel", "STAGE_EXTRA_OFFSET_Y",
+        f_stageNum("py", "Portraits offset Y:", "Carousel", "STAGE_EXTRA_OFFSET_Y",
             nil, -2000, 2000, 1, 60),
+        -- Sprite drawn inside a thumbnail whose slot holds several stages (the
+        -- screenpack's stage.portrait.slot).  Its own numbers: the sliding and
+        -- native copies live in their own sections.
+        f_stageNum("slotx", "Portrait Slot Offset X:", "Carousel", "STAGE_SLOT_OFFSET_X",
+            nil, -2000, 2000, 1, -27),
+        f_stageNum("sloty", "Portrait Slot Offset Y:", "Carousel", "STAGE_SLOT_OFFSET_Y",
+            nil, -2000, 2000, 1, -197),
+        f_stageNum("slotangle", "Portrait Slot Angle:", "Carousel", "STAGE_SLOT_ANGLE",
+            nil, -360, 360, 1, 0),
+        f_stageNum("slotscalex", "Portrait Slot Scale X:", "Carousel", "STAGE_SLOT_SCALE_X",
+            nil, 0, 100, 0.01, 0.11),
+        f_stageNum("slotscaley", "Portrait Slot Scale Y:", "Carousel", "STAGE_SLOT_SCALE_Y",
+            nil, 0, 100, 0.01, 0.11),
         -- random cell picture
         f_stageNum("rscale", "Random Sprite Scale", "Carousel", "STAGE_RANDOM_SCALE",
-            nil, 0, 100, 0.1, 1),
+            nil, 0, 100, 0.01, 1),
         f_stageNum("rx", "Random position X", "Carousel", "STAGE_RANDOM_OFFSET_X",
             nil, -2000, 2000, 1, 0),
         f_stageNum("ry", "Random position Y", "Carousel", "STAGE_RANDOM_OFFSET_Y",
             nil, -2000, 2000, 1, 0),
-        f_stageNum("tx", "Stage text position X:", "Carousel", "STAGE_TEXT_POS_X",
+        f_stageNum("tx", "Stage text offset X:", "Carousel", "STAGE_TEXT_POS_X",
             nil, -2000, 2000, 1, 0),
-        f_stageNum("ty", "Stage text position Y:", "Carousel", "STAGE_TEXT_POS_Y",
+        f_stageNum("ty", "Stage text offset Y:", "Carousel", "STAGE_TEXT_POS_Y",
             nil, -2000, 2000, 1, 0),
         f_stageNum("tscale", "Font scale:", "Carousel", "STAGE_TEXT_FONT_SCALE",
             nil, 0.1, 100, 0.1, 1),
+        -- Animated stage cursor (same sprite the sliding stage list uses).
+        {
+            kind = "bool", k = "st_car_cursor", label = "Show cursor:",
+            live = nil, def = {{section = "Carousel", key = "STAGE_CURSOR_SHOW"}},
+            style = "stage", default = true, valueLabels = {"ON", "OFF"},
+        },
+        f_stageNum("curx", "Cursor Offset X:", "Carousel", "STAGE_CURSOR_POS_X",
+            nil, -2000, 2000, 1, 0),
+        f_stageNum("cury", "Cursor Offset Y:", "Carousel", "STAGE_CURSOR_POS_Y",
+            nil, -2000, 2000, 1, 0),
     }},
 }
 
@@ -5994,16 +6617,28 @@ local STAGE_CATS = {
 -- [Native stage] and none of them is shared with the carousel above.
 local NATIVE_STAGE_CATS = {{k = "st_native", label = "Basic", rows = {
         f_nativeStageRow("ns_pscale", "Portrait scale:",
-            "stage.native.portrait.scale", nil, true, 0, 100, 0.1, 0.25),
-        f_nativeStageRow("ns_posx", "Position X:", "stage.native.pos", 1,
+            "stage.native.portrait.scale", nil, true, 0, 100, 0.01, 0.25),
+        -- Multi-stage icon of the engine's own stage screen: the pack's
+        -- stage.portrait.slot, with its own numbers.
+        f_nativeStageRow("ns_slotx", "Portrait Slot Offset X:",
+            "stage.native.portrait.slot.offset", 1, false, -2000, 2000, 1, -27),
+        f_nativeStageRow("ns_sloty", "Portrait Slot Offset Y:",
+            "stage.native.portrait.slot.offset", 2, false, -2000, 2000, 1, -197),
+        f_nativeStageRow("ns_slotangle", "Portrait Slot Angle:",
+            "stage.native.portrait.slot.angle", nil, false, -360, 360, 1, 0),
+        f_nativeStageRow("ns_slotscalex", "Portrait Slot Scale X:",
+            "stage.native.portrait.slot.scale", 1, false, 0, 100, 0.01, 0.11),
+        f_nativeStageRow("ns_slotscaley", "Portrait Slot Scale Y:",
+            "stage.native.portrait.slot.scale", 2, false, 0, 100, 0.01, 0.11),
+        f_nativeStageRow("ns_posx", "Offset X:", "stage.native.pos", 1,
             false, -2000, 2000, 1, 640),
-        f_nativeStageRow("ns_posy", "Position Y:", "stage.native.pos", 2,
+        f_nativeStageRow("ns_posy", "Offset Y:", "stage.native.pos", 2,
             false, -2000, 2000, 1, 707),
         f_nativeStageRow("ns_fsize", "Font size:", "stage.native.font.scale", nil,
             false, 0.1, 100, 0.1, 1),
-        f_nativeStageRow("ns_fx", "Font position X:", "stage.native.font.pos", 1,
+        f_nativeStageRow("ns_fx", "Font offset X:", "stage.native.font.pos", 1,
             false, -2000, 2000, 1, 0),
-        f_nativeStageRow("ns_fy", "Font position Y:", "stage.native.font.pos", 2,
+        f_nativeStageRow("ns_fy", "Font offset Y:", "stage.native.font.pos", 2,
             false, -2000, 2000, 1, 0),
     }},
 }
@@ -6029,9 +6664,9 @@ end
 
 local STAGE_SLIDING_CATS = {
     {k = "st_sliding", label = "Grid", rows = {
-        f_slidingStageNum("posx", "Main position X:", "stage.sliding.pos", 1,
+        f_slidingStageNum("posx", "Main offset X:", "stage.sliding.pos", 1,
             -2000, 2000, 1, 640, "640, 450"),
-        f_slidingStageNum("posy", "Main position Y:", "stage.sliding.pos", 2,
+        f_slidingStageNum("posy", "Main offset Y:", "stage.sliding.pos", 2,
             -2000, 2000, 1, 450, "640, 450"),
         f_slidingStageNum("downrows", "Down rows Number:", "stage.sliding.down",
             nil, 0, 10, 1, 2),
@@ -6052,19 +6687,31 @@ local STAGE_SLIDING_CATS = {
         f_slidingStageNum("spy", "Cell spacing Y:", "stage.sliding.spacing.y",
             nil, 0, 5000, 1, 100),
         f_slidingStageNum("pscale", "Portrait scale:", "stage.sliding.portrait.scale",
-            nil, 0, 100, 0.1, 1),
-        f_slidingStageNum("px", "Portraits position X:", "stage.sliding.portrait.pos", 1,
+            nil, 0, 100, 0.01, 1),
+        f_slidingStageNum("px", "Portraits offset X:", "stage.sliding.portrait.pos", 1,
             -2000, 2000, 1, 0, "0, 0"),
-        f_slidingStageNum("py", "Portraits position Y:", "stage.sliding.portrait.pos", 2,
+        f_slidingStageNum("py", "Portraits offset Y:", "stage.sliding.portrait.pos", 2,
             -2000, 2000, 1, 0, "0, 0"),
-        f_slidingStageNum("curx", "Cursor Position X:", "stage.sliding.cursor.pos", 1,
+        -- Multi-stage icon: own numbers, independent from the carousel/native
+        -- ones (defaults are the screenpack's stage.portrait.slot values).
+        f_slidingStageNum("slotx", "Portrait Slot Offset X:", "stage.sliding.slot.offset", 1,
+            -2000, 2000, 1, -27, "-27, -197"),
+        f_slidingStageNum("sloty", "Portrait Slot Offset Y:", "stage.sliding.slot.offset", 2,
+            -2000, 2000, 1, -197, "-27, -197"),
+        f_slidingStageNum("slotangle", "Portrait Slot Angle:", "stage.sliding.slot.angle",
+            nil, -360, 360, 1, 0),
+        f_slidingStageNum("slotscalex", "Portrait Slot Scale X:", "stage.sliding.slot.scale", 1,
+            0, 100, 0.01, 0.11, "0.11, 0.11"),
+        f_slidingStageNum("slotscaley", "Portrait Slot Scale Y:", "stage.sliding.slot.scale", 2,
+            0, 100, 0.01, 0.11, "0.11, 0.11"),
+        f_slidingStageNum("curx", "Cursor Offset X:", "stage.sliding.cursor.pos", 1,
             -2000, 2000, 1, 0, "0, 0"),
-        f_slidingStageNum("cury", "Cursor Position Y:", "stage.sliding.cursor.pos", 2,
+        f_slidingStageNum("cury", "Cursor Offset Y:", "stage.sliding.cursor.pos", 2,
             -2000, 2000, 1, 0, "0, 0"),
         -- RANDOM cell nudge; the picture comes from the screenpack
-        f_slidingStageNum("rndx", "Random Sprite Position X:", "stage.sliding.random.pos", 1,
+        f_slidingStageNum("rndx", "Random Sprite Offset X:", "stage.sliding.random.pos", 1,
             -2000, 2000, 1, 0, "0, 0"),
-        f_slidingStageNum("rndy", "Random Sprite Position Y:", "stage.sliding.random.pos", 2,
+        f_slidingStageNum("rndy", "Random Sprite Offset Y:", "stage.sliding.random.pos", 2,
             -2000, 2000, 1, 0, "0, 0"),
         f_slidingStageNum("bgscale", "BG scale:", "stage.sliding.bg.scale",
             nil, 0, 100, 0.1, 1),
@@ -6110,6 +6757,7 @@ local function f_sharedLabelKey(k)
 end
 
 local function f_applyLabels()
+    if type(ALL_CATS) ~= "table" then return end
     for _, cat in ipairs(ALL_CATS) do
         cat.label = cfg.labels.cat[cat.k] or cat.defaultLabel
         for _, row in ipairs(cat.rows) do
@@ -6197,6 +6845,60 @@ ov.text = function(tg)
     return nil
 end
 
+-- "Show empty boxes" / "Move over empty boxes" are [Select Info] keys for the
+-- engine, while the panel keeps the Native values in its own [Native general]
+-- block (the OFF projection set inherits the ON line when its own is missing).
+-- These copy them onto the motif, which is what the engine's list builder and
+-- its cell movement actually read.  Defined here because ov.text (the override
+-- layer the panel writes) only exists from this point on.
+Ntv.f_nativeEmptyBoxes = function()
+    local function read(section, key)
+        local tg = {section = section, key = key}
+        local full = section .. "|" .. key .. "#1"
+        local v = ov.text(tg)
+        if v == nil then v = Ntv.CD.f_carDefRead(tg) end
+        -- The panel always stores edits in the selected pack's preset, even in
+        -- def-write mode (where cfg.overrides stays empty).  Read it there.
+        if v == nil and type(f_presetValues) == "function" then
+            v = f_presetGet(f_presetValues(f_packSelected(), cfg.preset), full)
+        end
+        if v == nil and type(S.DEFAULT_CFG) == "table" then
+            v = f_presetGet(S.DEFAULT_CFG, full)
+        end
+        if v == nil then return nil end
+        local t = tostring(v):lower():match("^%s*(.-)%s*$")
+        if t == nil or t == "" then return nil end
+        return t == "1" or t == "true" or t == "on" or t == "yes"
+    end
+    local section = (cfg ~= nil and cfg.cellProjection == false)
+        and "Native general off" or "Native general"
+    local se = read(section, "showemptyboxes")
+    if se == nil then se = read("Native general", "showemptyboxes") end
+    local mv = read(section, "moveoveremptyboxes")
+    if mv == nil then mv = read("Native general", "moveoveremptyboxes") end
+    -- no line at all keeps the engine's own default (both on)
+    if type(selectBootLog) == "function" then
+        selectBootLog(string.format("NATIVEBOX sec=%s se=%s mv=%s ovSE=%s defSE=%s proj=%s",
+            tostring(section), tostring(se), tostring(mv),
+            tostring(ov.text({section = section, key = "showemptyboxes"})),
+            tostring(Ntv.CD.f_carDefRead({section = section, key = "showemptyboxes"})),
+            tostring(cfg and cfg.cellProjection)))
+    end
+    return se ~= false, mv ~= false
+end
+
+Ntv.f_nativeApplyEmptyBoxes = function()
+    if type(motif) ~= "table" or type(motif.select_info) ~= "table" then return end
+    local info = motif.select_info
+    local se, mv = Ntv.f_nativeEmptyBoxes()
+    if info.showemptyboxes ~= se or info.moveoveremptyboxes ~= mv then
+        info.showemptyboxes = se
+        info.moveoveremptyboxes = mv
+        -- both flags feed the list, so drop the built one with them
+        if type(start) == "table" then start.needUpdateDrawList = true end
+    end
+end
+
 -- Overlay the overrides on the lines just read from the file.  Whole-line
 -- entries land first and components after them, so a line the file does not
 -- carry yet is appended complete instead of one component per append.
@@ -6282,6 +6984,41 @@ end
 -- override map and only the styles that own the changed keys.  Rebuilding
 -- all 277 keys (and reloading every module) on every preset switch was the
 -- visible hitch; a normal switch touches a handful of rows.
+-- Cell Projection is stored per style in the preset (like every other row).
+-- Bring all three values back when a pack/preset is applied, then make the
+-- single engine-facing value follow the style currently on screen.
+local function f_cellProjFromVals(vals)
+    if type(vals) ~= "table" then vals = {} end
+    if type(cfg.cellProj) ~= "table" then cfg.cellProj = {} end
+    -- Older presets only hold the single legacy key: it then applies to all
+    -- three styles until each one gets toggled and writes its own key.
+    local legacy = f_presetGet(vals, "Select|cellProjection#1")
+    for _, st in ipairs({"carousel", "sliding", "classic"}) do
+        local v = f_presetGet(vals, "Select|cellprojection." .. st .. "#1")
+        if v == nil then v = legacy end
+        if v == nil and type(S.DEFAULT_CFG) == "table" then
+            v = f_presetGet(S.DEFAULT_CFG, "Select|cellprojection." .. st .. "#1")
+        end
+        if v == nil then v = "1" end
+        cfg.cellProj[st] = f_boolVal(v, true)
+    end
+    f_syncCellProj()
+end
+
+-- Native's cached grid/shape used to be rebuilt while the panel was editing
+-- Carousel or Sliding, i.e. with THAT style's projection state.  Switching to
+-- Native then reused the wrong ON/OFF table: columns were off by one and the
+-- cursors were clamped to the wrong grid.  Re-seed and re-sync Native with its
+-- own switch, without leaving the panel's displayed value changed.
+local function f_nativeResyncOwnProjection()
+    local keep = cfg.cellProjection
+    cfg.cellProjection = f_cellProjFor("classic")
+    -- No f_nativeSeed() here: it would reload the def and discard live edits
+    -- made in the JSON mode.  The live ON/OFF tables are already current.
+    Ntv.f_nativeSync()
+    cfg.cellProjection = keep
+end
+
 local function f_applyPresetValues(oldVals)
     f_bootLog("APPLY ENTER pack=" .. tostring(f_packSelected() ~= nil))
     local pack = f_packSelected()
@@ -6314,6 +7051,7 @@ local function f_applyPresetValues(oldVals)
             end
         end
         cfg.overrides = mirror
+        f_cellProjFromVals(newVals)
         f_bootLog("BOOT PRESET MIRROR only=" .. tostring(type(mirror) == "table"))
         return
     end
@@ -6361,6 +7099,10 @@ local function f_applyPresetValues(oldVals)
         end
     end
     cfg.overrides = fresh
+    f_cellProjFromVals(newVals)
+    -- A preset can carry a different Native projection value: rebuild Native
+    -- with its own switch before the next preview draws it.
+    f_nativeResyncOwnProjection()
     f_bootLog("FRESH done")
 
     local changed, n = {}, 0
@@ -6383,6 +7125,12 @@ local function f_applyPresetValues(oldVals)
         local b = f_presetGet(newVals, k)
         if (a or "") ~= (b or "") then
             local text = b
+            if text == nil and type(S.defSnapshot) == "table" then
+                -- The preset no longer carries this key (Restore cleared it):
+                -- put the file's own value back, never DEFAULT_CFG, which is
+                -- the embedded table and does not match the def.
+                text = f_presetGet(S.defSnapshot, k)
+            end
             if text == nil and type(S.DEFAULT_CFG) == "table" then
                 text = f_presetGet(S.DEFAULT_CFG, k)
             end
@@ -6431,7 +7179,15 @@ end
 
 ov.stageEntries = function()
     local out, seen = {}, {}
-    if S.saveToModule or type(cfg.overrides) ~= "table" then return out end
+    -- Where the edit actually lives decides the source: with saveToModule=true
+    -- the line was just written to (and flushed from) the def, while with the
+    -- JSON backend cfg.overrides carries it and the def still holds the
+    -- baseline -- reading the def there would push the old number back over
+    -- the edit the stage module had just been handed.
+    local overrides = nil
+    if not S.saveToModule and type(cfg.overrides) == "table" then
+        overrides = cfg.overrides
+    end
     for _, list in ipairs({STAGE_CATS, STAGE_SLIDING_CATS, NATIVE_STAGE_CATS}) do
         for _, cat in ipairs(list) do
             for _, row in ipairs(cat.rows or {}) do
@@ -6439,13 +7195,43 @@ ov.stageEntries = function()
                     local k = tg.section .. "|" .. tg.key .. "#" .. (tg.occ or 1)
                     if not seen[k] then
                         seen[k] = true
-                        if ov.text(tg) ~= nil then
-                            -- the whole line, so a pair key keeps both components
-                            local full = Ntv.CD.f_carDefRead({section = tg.section,
-                                key = tg.key, occ = tg.occ})
-                            if full ~= nil then
-                                out[#out + 1] = {key = tg.key, value = full}
+                        local base = {section = tg.section, key = tg.key, occ = tg.occ}
+                        local full = nil
+                        if overrides == nil then
+                            full = Ntv.CD.f_carDefRead(base)
+                        else
+                            local whole = overrides[ov.key(base)]
+                            if whole ~= nil then
+                                full = tostring(whole)
+                            else
+                                -- a pair row is stored one component at a
+                                -- time; rebuild the whole line from the def
+                                -- baseline plus the components that changed
+                                local parts, changed = nil, false
+                                for i = 1, 8 do
+                                    local v = overrides[k .. "|" .. i]
+                                    if type(v) == "string" then
+                                        parts = parts or {}
+                                        parts[i] = v
+                                        changed = true
+                                    end
+                                end
+                                if changed then
+                                    local existing = {}
+                                    for p in ((Ntv.CD.f_carDefRead(base) or "") .. ","):gmatch("(.-),") do
+                                        existing[#existing + 1] = p:match("^%s*(.-)%s*$") or ""
+                                    end
+                                    for i = 1, #parts do
+                                        if parts[i] == nil then parts[i] = existing[i] or "0" end
+                                    end
+                                    full = table.concat(parts, ", ")
+                                else
+                                    full = Ntv.CD.f_carDefRead(base)
+                                end
                             end
+                        end
+                        if full ~= nil then
+                            out[#out + 1] = {key = tg.key, value = full}
                         end
                     end
                 end
@@ -6456,7 +7242,6 @@ ov.stageEntries = function()
 end
 
 ov.stageApply = function()
-    if S.saveToModule then return false end
     local api = f_stageApi()
     if api == nil or type(api.applyOverrides) ~= "function" then return false end
     local ok, err = pcall(api.applyOverrides, ov.stageEntries())
@@ -6631,6 +7416,9 @@ Menu.f_carApplyN = function(row, val)
         for _, tg in ipairs(def) do Ntv.CD.f_carDefWrite(tg, text, fill) end
         for _, tg in ipairs(def) do f_packStore(tg, text) end
         Ntv.CD.f_carDefSave()
+        -- Persist immediately in def-write mode: savePending used to wait for a
+        -- later flush, so a component like random.pos X/Y looked unsaved.
+        Ntv.CD.f_carDefFlush(true)
     else
         for _, tg in ipairs(def) do cfg.overrides[ov.key(tg)] = text end
         for _, tg in ipairs(def) do f_packStore(tg, text) end
@@ -6639,24 +7427,50 @@ Menu.f_carApplyN = function(row, val)
         pcall(f_saveCfgJson)
     end
     if row.style == "classic" then Ntv.f_nativeSync() end
+    -- carousel/sliding edits must also refresh the live motif + overrides so
+    -- the preview (and the select screen) pick them up without a reload
+    if row.style == "carousel" or row.style == "sliding" then
+        local _cm = cfgMenu
+        if type(_cm) ~= "table" then _cm = rawget(_G, "cfgMenu") end
+        if type(_cm) == "table" and type(_cm.f_applyLive) == "function" then pcall(_cm.f_applyLive) end
+        stageCarouselInitialized = false
+        stageSlidingInitialized = false
+        -- Force the sliding dense grid to rebuild on the next frame so that
+        -- layout-affecting values such as "Right columns number" take effect
+        -- immediately instead of waiting for a signature change that may not
+        -- be detected (e.g. when the dense count is unchanged).
+        if row.style == "sliding" and type(start) == "table" and type(start.t_grid) == "table" then
+            start.t_grid.__slideDense = nil
+        end
+    end
     -- the stage module keeps its own copy of the config: re-read the file when
     -- it is the storage, hand it the JSON values otherwise
     if row.style == "stage" then
-        if S.saveToModule then
-            -- f_carDefSave only marks the write as pending; the stage module
-            -- re-reads system.def from disk here, so flush first or it reloads
-            -- the OLD value and the row looks like it has no effect.
-            if type(Ntv) == "table" and type(Ntv.CD) == "table"
-               and type(Ntv.CD.f_carDefFlush) == "function" then
-                pcall(Ntv.CD.f_carDefFlush, true)
-            end
-            f_stageReload()
-        else ov.stageApply() end
+        -- Flush the def first so the stage module re-reads the just-saved
+        -- value, then apply it to the live module in BOTH storage modes:
+        -- applyOverrides only touches memory, never writes a file.
+        if type(Ntv) == "table" and type(Ntv.CD) == "table"
+           and type(Ntv.CD.f_carDefFlush) == "function" then
+            pcall(Ntv.CD.f_carDefFlush, true)
+        end
+        carouselStageAppliedMotif = nil
+        stageCarouselBasePos = nil
+        stagePortraitOffset = nil
+        f_stageReload()
+        ov.stageApply()
+        carouselStageAppliedMotif = nil
+        stageCarouselBasePos = nil
+        stagePortraitOffset = nil
     end
 end
 
 Menu.f_carApplyB = function(row, val)
     local live, def = f_rowTargets(row)
+    if type(selectBootLog) == "function" and tostring(row.k or ""):find("empty") then
+        local k1 = def and def[1] and ov.key(def[1]) or "?"
+        selectBootLog(string.format("APPLYBOOL row=%s val=%s key=%s proj=%s",
+            tostring(row.k), tostring(val), k1, tostring(cfg and cfg.cellProjection)))
+    end
     local C = f_rowTable(row.style)
     if C ~= nil then
         for _, p in ipairs(live) do f_pathSet(C, p, val and true or false) end
@@ -6674,6 +7488,7 @@ Menu.f_carApplyB = function(row, val)
         for _, tg in ipairs(def) do Ntv.CD.f_carDefWrite(tg, text) end
         for _, tg in ipairs(def) do f_packStore(tg, text) end
         Ntv.CD.f_carDefSave()
+        Ntv.CD.f_carDefFlush(true)
     else
         for _, tg in ipairs(def) do cfg.overrides[ov.key(tg)] = text end
         for _, tg in ipairs(def) do f_packStore(tg, text) end
@@ -6683,16 +7498,21 @@ Menu.f_carApplyB = function(row, val)
     end
     if row.style == "classic" then Ntv.f_nativeSync() end
     if row.style == "stage" then
-        if S.saveToModule then
-            -- f_carDefSave only marks the write as pending; the stage module
-            -- re-reads system.def from disk here, so flush first or it reloads
-            -- the OLD value and the row looks like it has no effect.
-            if type(Ntv) == "table" and type(Ntv.CD) == "table"
-               and type(Ntv.CD.f_carDefFlush) == "function" then
-                pcall(Ntv.CD.f_carDefFlush, true)
-            end
-            f_stageReload()
-        else ov.stageApply() end
+        -- Flush the def first so the stage module re-reads the just-saved
+        -- value, then apply it to the live module in BOTH storage modes:
+        -- applyOverrides only touches memory, never writes a file.
+        if type(Ntv) == "table" and type(Ntv.CD) == "table"
+           and type(Ntv.CD.f_carDefFlush) == "function" then
+            pcall(Ntv.CD.f_carDefFlush, true)
+        end
+        carouselStageAppliedMotif = nil
+        stageCarouselBasePos = nil
+        stagePortraitOffset = nil
+        f_stageReload()
+        ov.stageApply()
+        carouselStageAppliedMotif = nil
+        stageCarouselBasePos = nil
+        stagePortraitOffset = nil
     end
 end
 
@@ -6716,6 +7536,7 @@ Menu.f_carApplyT = function(row, text)
         for _, tg in ipairs(def) do Ntv.CD.f_carDefWrite(tg, hit) end
         for _, tg in ipairs(def) do f_packStore(tg, hit) end
         Ntv.CD.f_carDefSave()
+        Ntv.CD.f_carDefFlush(true)
     else
         for _, tg in ipairs(def) do cfg.overrides[ov.key(tg)] = hit end
         for _, tg in ipairs(def) do f_packStore(tg, hit) end
@@ -6725,16 +7546,21 @@ Menu.f_carApplyT = function(row, text)
     end
     if row.style == "classic" then Ntv.f_nativeSync() end
     if row.style == "stage" then
-        if S.saveToModule then
-            -- f_carDefSave only marks the write as pending; the stage module
-            -- re-reads system.def from disk here, so flush first or it reloads
-            -- the OLD value and the row looks like it has no effect.
-            if type(Ntv) == "table" and type(Ntv.CD) == "table"
-               and type(Ntv.CD.f_carDefFlush) == "function" then
-                pcall(Ntv.CD.f_carDefFlush, true)
-            end
-            f_stageReload()
-        else ov.stageApply() end
+        -- Flush the def first so the stage module re-reads the just-saved
+        -- value, then apply it to the live module in BOTH storage modes:
+        -- applyOverrides only touches memory, never writes a file.
+        if type(Ntv) == "table" and type(Ntv.CD) == "table"
+           and type(Ntv.CD.f_carDefFlush) == "function" then
+            pcall(Ntv.CD.f_carDefFlush, true)
+        end
+        carouselStageAppliedMotif = nil
+        stageCarouselBasePos = nil
+        stagePortraitOffset = nil
+        f_stageReload()
+        ov.stageApply()
+        carouselStageAppliedMotif = nil
+        stageCarouselBasePos = nil
+        stagePortraitOffset = nil
     end
     -- Sliding: changing the axis (direction) or the packing order (chars.order)
     -- repacks the dense grid.  Must also refresh rec.grid: the panel preview
@@ -7020,28 +7846,58 @@ end
 local function f_restoreDefaults()
     local cat = f_customCat()
     if cat == nil then return end
-    -- Restore acts on the selected pack's selected preset: drop its saved
-    -- values so the baseline (or the Lua row defaults) comes back.
+    local rows = cat.rows or {}
+    -- Rows the panel is actually showing: with Cell Projection ON the spacing
+    -- rows are hidden, with it OFF the projection-only rows are, and each state
+    -- owns its own def lines, so only the visible set is reset.
+    local function shown(row)
+        if row.projHide == true and cfg.cellProjection ~= false then return false end
+        if row.projOnly == true and cfg.cellProjection == false then return false end
+        return true
+    end
+    -- Restore resets ONLY this section's rows, inside the selected pack's
+    -- selected preset.  Values come from the module's system.def, the exact
+    -- baseline a brand new preset is seeded with (S.DEFAULT_CFG is the embedded
+    -- copy in this file and does NOT match the def, so it stays last resort).
     local pack = f_packSelected()
     if pack ~= nil and type(pack.presets) == "table" then
-        -- Refill with the universal defaults: an empty preset used to leave
-        -- native main.pos/cell.size/shape out of the seed, collapsing the grid.
-        local restored = {}
-        for key, value in pairs(S.DEFAULT_CFG or {}) do restored[key] = value end
-        pack.presets[tostring(cfg.preset or 1)] = restored
+        local base = S.defSnapshot
+        if type(base) ~= "table" or next(base) == nil then base = f_defSnapshot() end
+        if type(base) ~= "table" or next(base) == nil then
+            base = (type(S.DEFAULT_CFG) == "table") and S.DEFAULT_CFG or {}
+        end
+        local pkey = tostring(cfg.preset or 1)
+        if type(pack.presets[pkey]) ~= "table" then pack.presets[pkey] = {} end
+        local vals = pack.presets[pkey]
+        for _, row in ipairs(rows) do
+            if shown(row) then
+                -- f_rowTargets already picks the ON or the OFF pair that
+                -- matches the Cell Projection switch in use
+                local _, def = f_rowTargets(row)
+                for _, tg in ipairs(def or {}) do
+                    local text = f_presetGet(base, ov.key(tg))
+                    if text ~= nil then vals[ov.key(tg)] = tostring(text) end
+                end
+            end
+        end
         f_savePacksJson()
     end
-    local rows = cat.rows or {}
 
     if S.saveToModule then
+        -- In def-write mode the module's system.def IS the default source:
+        -- re-read it from disk so Reset restores what was saved there.
+        Ntv.CD.f_carDefLoad(true)
         for _, row in ipairs(rows) do
             -- Prefer the universal DEFAULT_CFG entry over the row's own
             -- default field so Restore always pulls the same factory values.
             local _, def = f_rowTargets(row)
             local tg = type(def) == "table" and def[1] or nil
             local text = nil
-            if tg ~= nil and type(S.DEFAULT_CFG) == "table" then
-                text = S.DEFAULT_CFG[ov.key(tg)]
+            if tg ~= nil then
+                text = Ntv.CD.f_carDefRead(tg)
+            end
+            if text == nil and tg ~= nil and type(S.DEFAULT_CFG) == "table" then
+                text = f_presetGet(S.DEFAULT_CFG, ov.key(tg))
             end
             local dv = (text ~= nil and ov.value(row, tg, text)) or row.default
             if dv ~= nil then
@@ -7071,9 +7927,8 @@ local function f_restoreDefaults()
         end
     end
     for _, row in ipairs(rows) do
-        drop(select(2, f_rowTargets(row)))
-        -- both projection states belong to the section being reset
-        if row.liveOff ~= nil then drop(row.defOff or row.def) end
+        -- only the projection state on screen is being reset
+        if shown(row) then drop(select(2, f_rowTargets(row))) end
     end
     if cleared then
         pcall(f_saveCfgJson)
@@ -7107,6 +7962,12 @@ local function f_restoreDefaults()
         end
     end
 
+    -- Re-seed every style and refresh the host override map so the preview
+    -- behind the panel shows the restored values immediately, not only on the
+    -- next real select screen.
+    Ntv.CD.f_carDefLoad(true)
+    ov.merge()
+    f_applyPresetValues({})
     if hasStage then
         f_stageReload()
         ov.stageApply()
@@ -7115,6 +7976,9 @@ local function f_restoreDefaults()
         Ntv.f_nativeRebuild()
         Ntv.f_nativeSync()
     end
+    S.previewNativeList = nil
+    S.previewNativeSig = nil
+    S.previewNativeGrid = nil
 end
 
 -- The box rows only mean something while the style on screen has loaded; a
@@ -7150,6 +8014,9 @@ end
 
 function panel.f_items()
     local t = {}
+    -- Every panel rebuild follows a navigation or an edit: make sure the
+    -- engine-facing switch still belongs to the style being shown.
+    f_syncCellProj()
     S.readOnlyPanel = f_packReadOnly()
     local pack = f_packSelected()
     t[#t + 1] = {
@@ -7192,7 +8059,7 @@ function panel.f_items()
         itemname = "restore",
         displayname = "Restore Defaults:",
         paramname = "restore",
-        vardisplay = "PRESS START TO RESET",
+        vardisplay = "PRESS ANY KEY",
     }
     local cstyle = f_customStyle()
     local catKey = tostring(cat ~= nil and cat.k or "")
@@ -7205,7 +8072,7 @@ function panel.f_items()
             itemname = "cellproj",
             displayname = "Cell Projection:",
             paramname = "cellproj",
-            vardisplay = cfg.cellProjection and "YES" or "NO",
+            vardisplay = f_cellProjFor(cstyle) and "YES" or "NO",
         }
     end
     if cat ~= nil then
@@ -7220,6 +8087,7 @@ end
 
 function panel.f_refresh()
     if panel.items == nil then return end
+    f_syncCellProj()
     S.readOnlyPanel = f_packReadOnly()
     for _, it in ipairs(panel.items) do
         if it.itemname == "screenpack" then
@@ -7235,7 +8103,7 @@ function panel.f_refresh()
             local cat = f_customCat()
             it.vardisplay = cat ~= nil and cat.label:upper() or "NONE"
         elseif it.itemname == "cellproj" then
-            it.vardisplay = cfg.cellProjection and "YES" or "NO"
+            it.vardisplay = f_cellProjFor(f_customStyle()) and "YES" or "NO"
         elseif it.carRow ~= nil then
             it.vardisplay = f_packRowDisplay(it.carRow)
         end
@@ -7300,12 +8168,14 @@ function f_packRowDisplay(row)
         and ov.key(tg) or (tostring(tg.section) .. "|" .. tostring(tg.key)
             .. "#" .. tostring(tg.occ or 1))
     local text = f_presetGet(vals, key)
-    -- Empty preset => universal default, never the live value of whichever
-    -- pack happens to be running (that was the "direction-dependent" leak).
+    -- Empty preset => the def baseline (what a fresh preset is seeded from),
+    -- never the live value of whichever pack happens to be running (that was
+    -- the "direction-dependent" leak).  The embedded DEFAULT_CFG comes last:
+    -- it is not the def, so reading it here showed numbers the game never had.
+    if text == nil then text = Ntv.CD.f_carDefRead(tg) end
     if text == nil and type(S.DEFAULT_CFG) == "table" then
         text = f_presetGet(S.DEFAULT_CFG, key)
     end
-    if text == nil then text = Ntv.CD.f_carDefRead(tg) end
     if text == nil then return f_packFallbackDisplay(row) end
     if row.kind == "bool" then
         local labels = row.valueLabels or {"ON", "OFF"}
@@ -7359,6 +8229,11 @@ function panel.f_stepStyle(dir)
     end
     idx = ((idx - 1 + dir) % #options) + 1
     cfg.style = options[idx]
+    -- the new style keeps its own projection state
+    f_syncCellProj()
+    -- Native's cached grid must follow NATIVE's projection, not the style we
+    -- were just editing (otherwise its column count and cursor clamp leak).
+    f_nativeResyncOwnProjection()
     f_setCfg("select.style", cfg.style)
     local cat = f_customCat()
     if cat ~= nil then
@@ -7774,6 +8649,10 @@ function panel.f_loop()
         pcall(playBgm, {source = "motif.option"})
     end
 
+    S.panelOpen = true
+    -- the style modules run in their own environment and cannot see the host's
+    -- local S, so the flag they check lives in _G as well
+    rawset(_G, "selectConfigPanelOpen", true)
     local lastItem = item
     while true do
         -- the title sprite is drawn (and the frame presented) inside f_frame, so
@@ -7807,6 +8686,8 @@ function panel.f_loop()
             if esc() or getInput(-1, sec.menu.cancel.key) then
                 panel.f_commitStyle()
                 panel.f_exitToTitle(sec, bg)
+                S.panelOpen = nil
+                rawset(_G, "selectConfigPanelOpen", nil)
                 break
             elseif getInput(-1, sec.menu.done.key) then
                 if name == "screenpack" then
@@ -7837,11 +8718,15 @@ function panel.f_loop()
                         t = panel.f_items()
                     end
                 elseif name == "cellproj" then
-                    cfg.cellProjection = not cfg.cellProjection
-                    f_setCfg("select.cellprojection", cfg.cellProjection and "1" or "0")
+                    local st = f_customStyle()
+                    cfg.cellProj[st] = not f_cellProjFor(st)
+                    f_syncCellProj()
+                    local pv = cfg.cellProj[st] and "1" or "0"
+                    f_setCfg("select.cellprojection." .. st, pv)
+                    f_packStore({section = "Select", key = "cellprojection." .. st}, pv)
                     f_saveCfg()
                     -- the two states have their own Basic values, spacing included
-                    Ntv.f_nativeSync()
+                    f_nativeResyncOwnProjection()
                     f_snd(sec, "done")
                     t = panel.f_items()
                 elseif name == "restore" then
@@ -7890,10 +8775,14 @@ function panel.f_loop()
                         t = panel.f_items()
                     end
                 elseif name == "cellproj" then
-                    cfg.cellProjection = not cfg.cellProjection
-                    f_setCfg("select.cellprojection", cfg.cellProjection and "1" or "0")
+                    local st = f_customStyle()
+                    cfg.cellProj[st] = not f_cellProjFor(st)
+                    f_syncCellProj()
+                    local pv = cfg.cellProj[st] and "1" or "0"
+                    f_setCfg("select.cellprojection." .. st, pv)
+                    f_packStore({section = "Select", key = "cellprojection." .. st}, pv)
                     f_saveCfg()
-                    Ntv.f_nativeSync()
+                    f_nativeResyncOwnProjection()
                     f_snd(sec, "move")
                     t = panel.f_items()
                 else
@@ -8063,7 +8952,8 @@ f_bootLog(string.format("BOOT mode=%s style=%s proj=%s preset=%s path=%s pack=%s
     tostring(S.saveToModule), tostring(cfg.style), tostring(cfg.cellProjection),
     tostring(cfg.preset), tostring(cfg.packPath),
     tostring(cfg.packs and cfg.packs[cfg.packPath or ""] and "registered" or "missing")))
-f_applyLabels()
+-- f_applyLabels walks ALL_CATS, which is built later in this chunk; defer it
+-- until the category tables exist (nightly errors on ipairs(nil) here).
 Ntv.CD.f_carDefLoad()
 -- JSON overrides go on top of the file before anything seeds from it, so the
 -- native style and the rows see the edited numbers while the file stays the
@@ -8077,13 +8967,137 @@ if type(engine) == "table" and type(engine.fns) == "table"
    and type(engine.fns.f_selGrid) == "function" then
     rawset(_G, "selectConfigRawSelGrid", engine.fns.f_selGrid)
 end
+-- Ikemen's built-in keys for cycling characters inside a select.def `slot`
+-- are D (next) and W (previous), even when the pack never declares them.
+-- Make sure every style's f_slotSelected sees those defaults.
+do
+    local sc = type(motif) == "table" and type(motif.select_info) == "table"
+        and type(motif.select_info.cell) == "table"
+        and motif.select_info.cell.slot or nil
+    if type(sc) == "table" then
+        if type(sc.next) ~= "table" then sc.next = {} end
+        if type(sc.previous) ~= "table" then sc.previous = {} end
+        local function empty(v)
+            return v == nil or v == "" or (type(v) == "table" and #v == 0)
+        end
+        if empty(sc.next.key) then sc.next.key = {"d"} end
+        if empty(sc.previous.key) then sc.previous.key = {"w"} end
+    end
+end
+
+-- One implementation of the multi-char slot cycle, shared by the three styles.
+-- It mirrors the engine's own f_slotSelected: select.def `select` commands
+-- first, then [Select Info] cell.slot.next / cell.slot.previous (D / W by
+-- default) to walk to the next visible member of the slot.  `sel` is the raw
+-- roster resolver (the styles wrap start.f_selGrid).  Returns selected, changed.
+function selectConfigSlotCycle(cell, side, cmd, player, sel)
+    if cmd == nil or type(main) ~= "table" or type(main.t_selGrid) ~= "table" then
+        return false, false
+    end
+    local grid = main.t_selGrid[cell]
+    if type(grid) ~= "table" or type(grid.chars) ~= "table" or #grid.chars == 0 then
+        return false, false
+    end
+    if type(sel) ~= "function" then sel = rawget(_G, "selectConfigRawSelGrid") end
+    if type(sel) ~= "function" then sel = start.f_selGrid end
+    local function entryOf(slot)
+        if type(sel) ~= "function" then return nil end
+        local ok, v = pcall(sel, cell, slot)
+        if ok then return v end
+        return nil
+    end
+    local function usable(slot)
+        local e = entryOf(slot)
+        if type(e) ~= "table" or e.char_ref == nil then return true end
+        local cd = type(start.f_getCharData) == "function" and start.f_getCharData(e.char_ref) or nil
+        if cd == nil then return true end
+        return (tonumber(cd.hidden) or 0) < 2
+    end
+    local function slotSnd()
+        local p = (type(motif) == "table" and type(motif.select_info) == "table")
+            and motif.select_info["p" .. tostring(side)] or nil
+        local s = (type(p) == "table" and type(p.slot) == "table" and p.slot.snd)
+            or (type(p) == "table" and type(p.swap) == "table" and p.swap.snd) or nil
+        if type(s) == "table" and type(sndPlay) == "function" then
+            pcall(sndPlay, motif.Snd, s[1], s[2])
+        end
+    end
+    local original = grid.slot
+    local selected, pressed = false, false
+    -- select.def `select` commands
+    if type(grid.select) == "table" then
+        for k, v in pairs(grid.select) do
+            if type(v) == "table" and #v > 0 and type(commandGetState) == "function"
+               and commandGetState(cmd, k) then
+                grid.slot = v[math.random(#v)]
+                local e = entryOf(grid.slot)
+                if e ~= nil and type(start.c) == "table" and start.c[player] ~= nil then
+                    start.c[player].selRef = e.char_ref
+                end
+                selected, pressed = true, true
+                break
+            end
+        end
+    end
+    -- [Select Info] cell.slot.next / cell.slot.previous (D / W by default)
+    if not pressed and #grid.chars > 1 then
+        local cs = (type(motif) == "table" and type(motif.select_info) == "table"
+            and type(motif.select_info.cell) == "table") and motif.select_info.cell.slot or nil
+        local function keyOf(name, default)
+            local c = type(cs) == "table" and cs[name] or nil
+            local k = type(c) == "table" and c.key or nil
+            if type(k) == "table" and #k > 0 then return k end
+            return {default}
+        end
+        local list = {{keyOf("next", "d"), 1}, {keyOf("previous", "w"), -1}}
+        for _, spec in ipairs(list) do
+            if type(getInput) == "function" and getInput(cmd, spec[1]) then
+                local count = #grid.chars
+                local ok = false
+                for step = 1, count - 1 do
+                    local idx2 = (grid.slot - 1 + spec[2] * step) % count + 1
+                    if usable(idx2) then
+                        grid.slot = idx2
+                        ok = true
+                        break
+                    end
+                end
+                if ok then slotSnd() end
+                pressed = true
+                break
+            end
+        end
+    end
+    if pressed then
+        return selected, (grid.slot ~= original)
+    end
+    local pal = 0
+    if type(main.f_btnPalNo) == "function" then
+        local ok, v = pcall(main.f_btnPalNo, cmd)
+        if ok then pal = tonumber(v) or 0 end
+    end
+    return pal > 0, false
+end
 -- Guard the engine's updateDrawList against nil cells (happens when rows/cols
 -- in system.def exceed the roster size): pad missing cells with {skip=1}.
 -- Keep the TRUE engine function on S.pristineUpdateDrawList so native never
 -- ends up calling a wrapper chain (or itself) as its "base" builder.
-if type(start) == "table" and type(start.updateDrawList) == "function"
+local engineDrawList = nil
+if type(engine) == "table" and type(engine.fns) == "table" then
+    engineDrawList = engine.fns.f_updateDrawList or engine.fns.updateDrawList
+end
+if engineDrawList == nil and type(start) == "table" then
+    engineDrawList = start.f_updateDrawList or start.updateDrawList
+end
+-- Nightly exposes the builder as f_updateDrawList, stable as updateDrawList.
+-- The guard below used to test only start.f_updateDrawList, so on stable the
+-- whole block was skipped: the native preview then used the raw engine builder
+-- on a grid it does not pad, the build raised on the first missing cell and the
+-- panel got an EMPTY list -- the native slots looked invisible.
+if type(engineDrawList) == "function"
    and type(engine) == "table" and type(engine.fns) == "table" then
-    local origUpdateDrawList = engine.fns.updateDrawList
+    -- Capture whichever name the engine really uses as the base builder.
+    local origUpdateDrawList = engineDrawList
     S.pristineUpdateDrawList = origUpdateDrawList
     local function safeUpdateDrawList()
         local g = start.t_grid
@@ -8103,10 +9117,20 @@ if type(start) == "table" and type(start.updateDrawList) == "function"
         end
         return {}
     end
-    start.updateDrawList = safeUpdateDrawList
+    -- Install the wrapper only where the engine keeps a builder, so the other
+    -- version's table is left exactly as it was.
+    if type(start.f_updateDrawList) == "function" then
+        start.f_updateDrawList = safeUpdateDrawList
+    end
+    if type(start.updateDrawList) == "function" then
+        start.updateDrawList = safeUpdateDrawList
+    end
     -- Native uses this snapshot as its base builder; keep it pointing at the
-    -- padding wrapper so the rebuilt list is never empty.
+    -- padding wrapper so the rebuilt list is never empty.  Both names are set on
+    -- the SNAPSHOT (not on start) because Ntv.f_nativeDrawList reads the wrapper
+    -- from here whichever name the engine happens to use.
     engine.fns.updateDrawList = safeUpdateDrawList
+    engine.fns.f_updateDrawList = safeUpdateDrawList
 end
 styles.classic = {
     name = "classic", label = "CLASSIC", ok = true, snap = engine,
@@ -8146,9 +9170,26 @@ end
 -- panel preview fell back to the native stage list).
 do
     local ssrc = Env.f_extractModuleSrc("stage")
-    local stageChunkName = (type(modDir) == "string" and modDir ~= "")
-        and (modDir .. "Carousel_Stage_Select.lua")
-        or "external/mods/SelectOptions/Carousel_Stage_Select.lua"
+    -- The chunk below is compiled as @embedded/..., so debug.getinfo inside it
+    -- resolves "embedded/" and the stage module never finds system.def: every
+    -- stage edit is silently ignored and the preview stays on shipped defaults.
+    -- Hand it the real mod directory through a global before it is compiled.
+    rawset(_G, "__selectOptionsModDir", modDir)
+    if type(ssrc) == "string" then
+        local needle = 'carouselModDir = src:match("^(.*/)[^/]*$")'
+        local at = ssrc:find(needle, 1, true)
+        if at ~= nil then
+            ssrc = ssrc:sub(1, at - 1)
+                .. needle .. "\n"
+                .. '    if carouselModDir == nil or carouselModDir == "" or carouselModDir:find("embedded", 1, true) ~= nil then\n'
+                .. '        carouselModDir = (type(__selectOptionsModDir) == "string" and __selectOptionsModDir ~= "") and __selectOptionsModDir or "external/mods/SelectOptions/"\n'
+                .. '    end'
+                .. ssrc:sub(at + #needle)
+        end
+    end
+    -- Same as the character modules: embedded source gets an embedded name so
+    -- stack traces never point at a .lua file that is not on disk.
+    local stageChunkName = "@embedded/Carousel_Stage_Select"
     if type(ssrc) ~= "string" or ssrc == "" then
         dbg("stage module extract returned nothing")
         plog("stage module UNAVAILABLE")
@@ -8544,20 +9585,15 @@ local function f_normSide(t, on)
 		local base = (type(on) == "table") and on[p[1]] and on[p[1]][p[2]] or nil
 		t[p[1]][p[2]] = f_num(t[p[1]][p[2]], base)
 	end
-	-- Projection table is cell.*-0 .. cell.*-9 (10 rows).  up + down <= 9 so
-	-- the cross always maps 1:1; prefer keeping up and shrink down if needed.
+	-- No cap on up/down or on their sum.  The projection mapper already clamps
+	-- each drawn row to the available cell.*-N table rows and spaces any
+	-- overflow with the last real pitch, so tall fans stay valid.
 	t.up = t.up or {}
 	t.down = t.down or {}
 	local up = math.floor(f_num(t.up.rows, 0))
 	local down = math.floor(f_num(t.down.rows, 0))
 	if up < 0 then up = 0 end
 	if down < 0 then down = 0 end
-	if up > 9 then up = 9 end
-	if down > 9 then down = 9 end
-	if up + down > 9 then
-		down = 9 - up
-		if down < 0 then down = 0; up = 9 end
-	end
 	t.up.rows = up
 	t.down.rows = down
 	return t
@@ -8727,7 +9763,7 @@ function carouselRowBreaks()
 				-- those cells are appended at the end of the grid, so the
 				-- roster line no longer matches the cell index
 				return false
-			elseif lineCase:match('^%s*slot%s*=%s*{%s*$') then
+			elseif lineCase:match('^%s*slot%s*=*%s*{%s*$') then
 				count = count + 1
 				slot = true
 			elseif slot and lineCase:match('^%s*}%s*$') then
@@ -9705,7 +10741,7 @@ if enableCharacterSelect == true then
 	-- every queued item is drawn with whatever transform the anim has at
 	-- flush time, i.e. always the LAST one written.  A batch item carries its
 	-- own transform snapshot.
-	-- Field layout matches start.updateDrawList / sliding getTransforms so
+	-- Field layout matches start.f_updateDrawList / sliding getTransforms so
 	-- batchDraw applies the same perspective path the native grid uses.
 	local function f_pushItem(anim, x, y, e, base, bend, sx, sy)
 		if anim == nil then return end
@@ -9759,7 +10795,7 @@ if enableCharacterSelect == true then
 	end
 
 	-- One cell of the cross.  Transforms are resolved the same way as
-	-- start.updateDrawList (native): getCellTransform(col, row, key, base)
+	-- start.f_updateDrawList (native): getCellTransform(col, row, key, base)
 	-- for every field, so xangle / projection / focallength cannot be lost
 	-- inside a secondary memo.  carXf is still used for layout (spacing /
 	-- offset) and for the hinge-compensation shear.
@@ -9835,7 +10871,7 @@ if enableCharacterSelect == true then
 				facing = getCellFacing(facing, tc, tr)
 			end
 			-- Prefer the cell.*-N override and fall back to the motif base,
-			-- exactly like start.updateDrawList.  Testing base.scale first
+			-- exactly like start.f_updateDrawList.  Testing base.scale first
 			-- would skip the override whenever the base has a scale (the
 			-- portrait always does: .25), flattening every row to that number
 			-- and losing the pack's fan.
@@ -9964,6 +11000,9 @@ if enableCharacterSelect == true then
 			pox = tonumber(si.portrait.offset[1]) or 0
 			poy = tonumber(si.portrait.offset[2]) or 0
 		end
+		-- The slot indicator sits on the cell itself, not on the portrait's
+		-- nudge, so keep the pre-offset position for it.
+		local iconX, iconY = x, y
 		x, y = x + gx + pox, y + gy + poy
 
 		if cellData == nil then
@@ -9998,7 +11037,7 @@ if enableCharacterSelect == true then
 		-- The engine multiplies every select portrait by
 		--   resFix = portraitscale * motif.localcoord[1] / char.localcoord
 		-- (main.f_materializeCharCell bakes it into cell_data and
-		-- start.updateDrawList re-applies it over the cell.*-N scale).  This
+		-- start.f_updateDrawList re-applies it over the cell.*-N scale).  This
 		-- draw sets item.scale directly, so it must carry resFix too:
 		-- without it, characters whose localcoord differs from the screen's
 		-- come out smaller than in the native grid, and simply changing the
@@ -10023,6 +11062,18 @@ if enableCharacterSelect == true then
 			-- (the module's own portrait.scale times resFix); the screenpack's
 			-- [Select Info] portrait.scale is not read.
 			pushNativeStyle(cellData, x, y, si.portrait, pfx, pfy, false, false)
+		end
+		-- Multi-char slot indicator: the same anim the native grid draws over
+		-- a cell whose select.def slot holds more than one character.
+		local rawIndex = tonumber(t and t.cell)
+		local rawCell = rawIndex ~= nil and type(main.t_selGrid) == "table"
+			and main.t_selGrid[rawIndex + 1] or nil
+		if type(rawCell) == "table" and type(rawCell.chars) == "table"
+		   and #rawCell.chars > 1 then
+			local slotCfg = type(si.cell) == "table" and si.cell.slot or nil
+			if type(slotCfg) == "table" and slotCfg.AnimData ~= nil then
+				pushNativeStyle(slotCfg.AnimData, iconX, iconY, slotCfg, 1, 1, projected)
+			end
 		end
 	end
 
@@ -10222,12 +11273,29 @@ if enableCharacterSelect == true then
 	-- The projection generation catches edits to the cell.*-N table itself, the
 	-- cell table's identity catches a whole-table swap, and the ready-portrait
 	-- count catches the lazy cell materialization that happens between frames.
+	-- Select.def `slot` blocks hold several characters in one cell; cycling the
+	-- active one changes what the engine resolves for that cell without moving
+	-- the cursor.  Fold every multi-char slot into one number so the cached fan
+	-- is rebuilt the moment one of them changes.
+	local function f_carSlotSig()
+		local sig = 0
+		if type(main) ~= "table" or type(main.t_selGrid) ~= "table" then return sig end
+		for i = 1, #main.t_selGrid do
+			local g = main.t_selGrid[i]
+			if type(g) == "table" and type(g.chars) == "table" and #g.chars > 1 then
+				sig = sig + (tonumber(g.slot) or 1) * i
+			end
+		end
+		return sig
+	end
+
 	local function f_carSig(proj)
 		local t = {}
 		local function put(v)
 			t[#t + 1] = tostring(v)
 		end
 		put(proj and 1 or 0)
+		put(f_carSlotSig())
 		put((type(getCellProjGen) == "function") and getCellProjGen() or 0)
 		-- Identity of the cell table itself: the panel can swap the whole table
 		-- (theme switch) without bumping the generation of the old one.
@@ -10384,6 +11452,29 @@ if enableCharacterSelect == true then
 		-- motif base values back once.
 		local proj = f_projOn()
 		f_fillSpacing()
+		-- A slot cycle changes which character a cell resolves to.  newGrid
+		-- holds copies made at init, so refresh them before the fan is rebuilt
+		-- from those copies (f_carSig also carries the slot state).
+		local slotSig = f_carSlotSig()
+		if carKeep.slotSig ~= slotSig then
+			carKeep.slotSig = slotSig
+			local selFn = rawget(_G, "selectConfigRawSelGrid")
+			if type(selFn) ~= "function" then selFn = start.f_selGrid end
+			if type(selFn) == "function" and type(newGrid) == "table" then
+				for _, row in ipairs(newGrid) do
+					for _, t in ipairs(row) do
+						local raw = tonumber(t.cell)
+						if raw ~= nil then
+							local c = selFn(raw + 1)
+							if type(c) == "table" and c.char ~= nil then
+								t.char, t.char_ref = c.char, c.char_ref
+								t.hidden, t.skip = c.hidden, c.skip
+							end
+						end
+					end
+				end
+			end
+		end
 		-- Cursor scale is applied at draw time; avoid mutating motif cursor base
 		-- scale to prevent double-application/compounding across style switches.
 		-- The slide timers advance before the comparison, so every frame of a
@@ -10675,75 +11766,41 @@ if enableCharacterSelect == true then
 		return drawList
 	end
 
-	--return true if slot is selected, update start.t_grid
+	-- Nightly renamed the per-frame list builder to f_updateDrawList and calls
+	-- it inside start.f_selectScreen; without this alias the engine never asks
+	-- the carousel for its list and paints the native grid instead, so the fan
+	-- only showed up in the panel preview (which calls updateDrawList itself).
+	start.f_updateDrawList = start.updateDrawList
+
+	--return true if the slot was selected, update newGrid
 	function start.f_slotSelected(cell, side, cmd, player, x, y)
-		if cmd == nil then
+		if type(selectConfigSlotCycle) ~= "function" then
 			return false, false
 		end
-		if #main.t_selGrid[cell].chars > 0 then
-			-- select.def 'slot' parameter special keys detection
-			for _, cmdType in ipairs({'select', 'next', 'previous'}) do
-				if main.t_selGrid[cell][cmdType] ~= nil then
-					for k, v in pairs(main.t_selGrid[cell][cmdType]) do
-						if getInput({cmd}, {k}) then
-							if cmdType == 'next' then
-								local ok = false
-								for i = main.t_selGrid[cell].slot + 1, #v do
-									if start.f_getCharData(start.f_selGrid(cell, v[i]).char_ref).hidden < 2 then
-										main.t_selGrid[cell].slot = v[i]
-										ok = true
-										break
-									end
-								end
-								if not ok then
-									for i = 1, main.t_selGrid[cell].slot - 1 do
-										if start.f_getCharData(start.f_selGrid(cell, v[i]).char_ref).hidden < 2 then
-											main.t_selGrid[cell].slot = v[i]
-											ok = true
-											break
-										end
-									end
-								end
-								if ok then
-									sndPlay(motif.Snd, motif.select_info['p' .. side].swap.snd[1], motif.select_info['p' .. side].swap.snd[2])
-								end
-							elseif cmdType == 'previous' then
-								local ok = false
-								for i = main.t_selGrid[cell].slot -1, 1, -1 do
-									if start.f_getCharData(start.f_selGrid(cell, v[i]).char_ref).hidden < 2 then
-										main.t_selGrid[cell].slot = v[i]
-										ok = true
-										break
-									end
-								end
-								if not ok then
-									for i = #v, main.t_selGrid[cell].slot + 1, -1 do
-										if start.f_getCharData(start.f_selGrid(cell, v[i]).char_ref).hidden < 2 then
-											main.t_selGrid[cell].slot = v[i]
-											ok = true
-											break
-										end
-									end
-								end
-								if ok then
-									sndPlay(motif.Snd, motif.select_info['p' .. side].swap.snd[1], motif.select_info['p' .. side].swap.snd[2])
-								end
-							else --select
-								main.t_selGrid[cell].slot = v[(sszRandom() % #v) + 1]
-								start.c[player].selRef = start.f_selGrid(cell).char_ref
-							end
-							newGrid[start.c[side].trueY][charsInRow[start.c[side].trueY][((start.c[side].trueX - 1) % charsPerRow[start.c[side].trueY]) + 1]].char = start.f_selGrid(cell).char
-							newGrid[start.c[side].trueY][charsInRow[start.c[side].trueY][((start.c[side].trueX - 1) % charsPerRow[start.c[side].trueY]) + 1]].char_ref = start.f_selGrid(cell).char_ref
-							newGrid[start.c[side].trueY][charsInRow[start.c[side].trueY][((start.c[side].trueX - 1) % charsPerRow[start.c[side].trueY]) + 1]].hidden = start.f_selGrid(cell).hidden
-							newGrid[start.c[side].trueY][charsInRow[start.c[side].trueY][((start.c[side].trueX - 1) % charsPerRow[start.c[side].trueY]) + 1]].skip = start.f_selGrid(cell).skip
-							return cmdType == 'select', (main.t_selGrid[cell].slot ~= original_slot)
-						end
-					end
+		local rawReader = rawget(_G, "selectConfigRawSelGrid")
+		if type(rawReader) ~= "function" then rawReader = start.f_selGrid end
+		local selected, changed = selectConfigSlotCycle(cell, side, cmd, player, rawReader)
+		if changed then
+			-- the fan reads newGrid, not main.t_selGrid: put the character the
+			-- slot now points at in the cell the cursor is on
+			local entry = start.f_selGrid(cell)
+			local c = start.c[side]
+			local tY = c and c.trueY
+			local tX = c and c.trueX
+			local per = tY ~= nil and charsPerRow[tY] or nil
+			if type(entry) == "table" and tY ~= nil and tX ~= nil
+			   and type(newGrid) == "table" and type(newGrid[tY]) == "table"
+			   and type(charsInRow[tY]) == "table"
+			   and type(per) == "number" and per > 0 then
+				local box = newGrid[tY][charsInRow[tY][((tX - 1) % per) + 1]]
+				if box ~= nil then
+					box.char, box.char_ref, box.hidden, box.skip =
+						entry.char, entry.char_ref, entry.hidden, entry.skip
 				end
 			end
+			start.needUpdateDrawList = true
 		end
-		-- returns true on pressed key if current slot is not blocked by TeamDuplicates feature
-		return main.f_btnPalNo(cmd) > 0 ,false
+		return selected, changed
 	end
 	function start.f_drawCursor(pn, x, y, param, done)
 		for side = 1, 2 do
@@ -11118,13 +12175,13 @@ sliding = {
 	p1 = {main = {pos = {100, 200}, right = 4, left = 0, center = false, cellSize = {}}, down = {rows = 5}},
 	p2 = {main = {pos = {676, 200}, right = 4, left = 0, center = false, cellSize = {}}, down = {rows = 5}},
 	general = {portrait = {scale = 1, pos = {0, 0}}, random = {scale = {1, 1}}, bg = {scale = 1}, cellSize = {}, spacing = 0,
-		cursor = {scale = 1}, direction = "down", charsorder = "Left > Right"},
+		cursor = {scale = 1}, direction = "down", charsorder = "Left > Right", showemptyboxes = true, moveoveremptyboxes = true},
 	-- Cell Projection OFF reads this second set ([Sliding ... off]); every
 	-- number is seeded from the ON set until its own row is edited
 	p1Off = {main = {pos = {100, 200}, right = 4, cellSize = {}}, down = {rows = 5}},
 	p2Off = {main = {pos = {676, 200}, right = 4, cellSize = {}}, down = {rows = 5}},
 	generalOff = {portrait = {scale = 1, pos = {0, 0}}, random = {scale = {1, 1}}, bg = {scale = 1}, cellSize = {}, spacing = 0,
-		cursor = {scale = 1}, direction = "down", charsorder = "Left > Right"},
+		cursor = {scale = 1}, direction = "down", charsorder = "Left > Right", showemptyboxes = true, moveoveremptyboxes = true},
 }
 
 local function f_num(v, default)
@@ -11300,6 +12357,8 @@ local function f_readSlidingDef()
 	-- of the screen: 1 matches the native fan, 0 leaves the engine's own
 	-- perspective untouched and a negative value tips the fan the other way
 	g.bend = tonumber(r["projection.bend"]) or 1
+	g.showemptyboxes = f_boolVal(r["showemptyboxes"], true)
+	g.moveoveremptyboxes = f_boolVal(r["moveoveremptyboxes"], true)
 	if type(g.cursor) ~= "table" then g.cursor = {} end
 	g.cursor.scale = f_scale2(r["cursor.scale"], 1, 1)
 	g.spacing = tonumber(r["spacing"]) or 0
@@ -11325,6 +12384,8 @@ local function f_readSlidingDef()
 		g.random.pos[3], g.random.pos[4])
 	go.bg.scale = f_scale2(ro["bg.scale"], tonumber(gbs[1]) or 1, tonumber(gbs[2]) or tonumber(gbs[1]) or 1)
 	go.portrait.pos = f_pos2(ro["portrait.pos"], g.portrait.pos[1], g.portrait.pos[2])
+	go.showemptyboxes = f_boolVal(ro["showemptyboxes"], g.showemptyboxes)
+	go.moveoveremptyboxes = f_boolVal(ro["moveoveremptyboxes"], g.moveoveremptyboxes)
 	local dirOff = f_trim(tostring(ro["direction"] or "")):lower()
 	go.direction = (dirOff == "") and g.direction
 		or ((dirOff == "right" or dirOff == "horizontal" or dirOff == "columns") and "right" or "down")
@@ -11358,14 +12419,16 @@ f_readSlidingDef()
 local cellProjMemo = nil
 
 local function f_cellProjection()
-	if cellProjMemo ~= nil then return cellProjMemo end
+	-- No caching: cfg.cellProjection can be toggled at runtime (panel), and a
+	-- stale memo made the sliding module read the ON config while the panel
+	-- edited the OFF one (or vice versa), causing values such as "Right
+	-- columns number" to appear to affect row spacing.
 	local fn = selectConfigCellProjection
 	local result = true
 	if type(fn) == "function" then
 		local ok, v = pcall(fn)
 		result = (ok and v ~= false)
 	end
-	cellProjMemo = result
 	return result
 end
 
@@ -11721,13 +12784,8 @@ local function f_slotCell(slotX, slotY)
 	local pitchX = sizeX + e.sx + extraSpacing
 	local pitchY = sizeY + e.sy + extraSpacing
 	if pitchX < sizeX * 0.5 then pitchX = sizeX * 0.5 end
-	if type(selectBootLog) == "function" then
-		selectBootLog(string.format("SLOT slot=%s,%s size=%s,%s e.spacing=%s,%s e.off=%s,%s extra=%s pitch=%s,%s lc=%s",
-			tostring(slotX), tostring(slotY), tostring(sizeX), tostring(sizeY),
-			tostring(e.sx), tostring(e.sy), tostring(e.ox), tostring(e.oy),
-			tostring(extraSpacing), tostring(pitchX), tostring(pitchY),
-			tostring(type(motif) == "table" and motif.info and motif.info.localcoord and motif.info.localcoord[1] or 0)))
-	end
+	-- (No file logging here: this runs several times per drawn cell, and an
+	-- open/write/close per call is what made the row slide hitch.)
 	return pitchX, pitchY, e.ox, e.oy
 end
 
@@ -11946,7 +13004,7 @@ end
 -- is drawn in, which is what the motif's per-cell transforms are looked up by:
 -- the projection is a property of the visible slot, so an entry scrolling into
 -- row 9 takes row 9's numbers instead of keeping the ones from beyond the fan.
-local function addCell(drawList, cell, dx, dy, c, r, baseX, baseY, tc, tr, side)
+local function addCell(drawList, cell, dx, dy, c, r, baseX, baseY, tc, tr, side, scales)
 	local charData = cell.raw and engineSelGrid(cell.raw) or nil
 	baseX = baseX or 0
 	baseY = baseY or 0
@@ -12010,14 +13068,17 @@ local function addCell(drawList, cell, dx, dy, c, r, baseX, baseY, tc, tr, side)
 		}
 	end
 
-	if (charData and charData.char ~= nil and (charData.hidden == 0 or charData.hidden == 3)) or motif.select_info.showemptyboxes then
+	local slideShowEmpty = scales.showEmpty
+	if slideShowEmpty == false and (charData == nil or charData.char == nil) then
+		-- skip the empty cell entirely
+	elseif (charData and charData.char ~= nil and (charData.hidden == 0 or charData.hidden == 3)) or slideShowEmpty then
 		local item = getTransforms(motif.select_info.cell.bg)
 		item.anim = motif.select_info.cell.bg.AnimData
 		if item.anim ~= nil then f_applySelectRefLC(item.anim) end
 		item.x = baseX + dx
 		item.y = baseY + dy
 		f_applyVerticalComp(item, cellY, refDY, ref, localY)
-		local bgSX, bgSY = f_bgScale()
+		local bgSX, bgSY = scales.bsx, scales.bsy
 		if f_cellProjection() then
 			f_scaleItem(item, bgSX, bgSY)
 		else
@@ -12028,15 +13089,15 @@ local function addCell(drawList, cell, dx, dy, c, r, baseX, baseY, tc, tr, side)
 		table.insert(drawList, item)
 	end
 
-	local genX, genY = f_portraitPos()
-	local genPSX, genPSY = f_portraitScale()
-	local genRSX, genRSY = f_randomScale()
+	local genX, genY = scales.px, scales.py
+	local genPSX, genPSY = scales.psx, scales.psy
+	local genRSX, genRSY = scales.rsx, scales.rsy
 
 	if charData and (charData.char == 'randomselect' or charData.hidden == 3) then
 		local item = getTransforms(motif.select_info.cell.random)
 		item.anim = motif.select_info.cell.random.AnimData
 		if item.anim ~= nil then f_applySelectRefLC(item.anim) end
-		local rposX, rposY = f_randomPos(side)
+		local rposX, rposY = scales.rpx, scales.rpy
 		item.x = baseX + dx + motif.select_info.portrait.offset[1] + genX + rposX
 		item.y = baseY + dy + motif.select_info.portrait.offset[2] + genY + rposY
 		f_applyVerticalComp(item, cellY, refDY, ref, localY)
@@ -12096,9 +13157,11 @@ local function addCell(drawList, cell, dx, dy, c, r, baseX, baseY, tc, tr, side)
 		table.insert(drawList, item)
 		local grid = cell.raw and main.t_selGrid[cell.raw]
 		local hasMultipleChars = grid ~= nil and #grid.chars > 1
-		if hasMultipleChars and hasPortraitAnim(motif.select_info.cell.slot) then
-			local icon = getTransforms(motif.select_info.cell.slot)
-			icon.anim = motif.select_info.cell.slot.AnimData
+		local slotIcon = type(motif.select_info.cell) == "table" and motif.select_info.cell.slot or nil
+		if hasMultipleChars and type(slotIcon) == "table" and slotIcon.AnimData ~= nil then
+			local icon = getTransforms(slotIcon)
+			icon.anim = slotIcon.AnimData
+			if icon.anim ~= nil then f_applySelectRefLC(icon.anim) end
 			icon.x = baseX + dx
 			icon.y = baseY + dy
 			f_applyVerticalComp(icon, cellY, refDY, ref, localY)
@@ -12142,13 +13205,35 @@ function start.updateDrawList()
 	return {}
 end
 
+-- Nightly renamed this builder to f_updateDrawList and calls it every frame
+-- inside start.f_selectScreen.  Leaving the engine's builder there made it
+-- paint the native grid behind the panes (a third column in the middle), so
+-- both names hand back the empty list.  The record snapshot picks this up and
+-- f_applyStyle installs it as the sliding style's own builder.
+start.f_updateDrawList = start.updateDrawList
+
 -- Build one side's window around the selected cell; fills slideFrameSide[side]
 -- so the cursor lands on the very slot the cell was drawn in, including the
 -- fractional row it rides while the list is scrolling.
+-- Vertical slide with Cell Projection ON: false = the leaving row vanishes at once.
+local slideLeavingRowVisible = false
+
 local function buildSideDrawList(drawList, side)
 	local n = gridRows()
 	local cols = f_cols()
 	if n == 0 then return end
+	-- Resolve the General tunables ONCE per pane, not once per cell: addCell
+	-- used to call f_portraitScale/f_randomScale/f_bgScale/f_generalCfg for
+	-- every one of ~400 items, each of them reading motif.info.localcoord.
+	local scales = {
+		px = select(1, f_portraitPos()), py = select(2, f_portraitPos()),
+		psx = select(1, f_portraitScale()), psy = select(2, f_portraitScale()),
+		rsx = select(1, f_randomScale()), rsy = select(2, f_randomScale()),
+		rpx = select(1, f_randomPos(side)), rpy = select(2, f_randomPos(side)),
+		bsx = select(1, f_bgScale()), bsy = select(2, f_bgScale()),
+		showEmpty = (type(f_generalCfg) == "function" and type(f_generalCfg()) == "table"
+			and f_generalCfg().showemptyboxes ~= false),
+	}
 
 	local cursor = start.c ~= nil and start.c[side] or nil
 	local selX = cursor ~= nil and math.floor(f_num(cursor.selX, 0)) or 0
@@ -12192,12 +13277,34 @@ local function buildSideDrawList(drawList, side)
 	-- cell.*-N gaps scroll smoothly instead of snapping from one layout to the
 	-- other.  The lookup is clamped to the pane, which keeps the entering and
 	-- leaving row on the edge's own numbers.
+	-- Y of a pane slot.  Inside the pane it is the native grid's own
+	-- slot * (size + spacing) + offset.  The row sliding in below the pane (or
+	-- out above it) has no numbers of its own, and reusing the edge row's
+	-- spacing put it only one small step from its neighbour, so for the first
+	-- frames of a slide the last two rows overlapped.  Past the edge the fan
+	-- simply keeps going at the pitch between the last two rows of the pane.
+	local function fanY(py, lookX)
+		local inside = f_clampSlot(py, h)
+		if py == inside or not f_cellProjection() or h < 2 then
+			return f_slotPos(true, py, lookX, inside)
+		end
+		local edge, neighbour = 0, 1
+		if py > inside then edge, neighbour = h - 1, h - 2 end
+		local edgeY = f_slotPos(true, edge, lookX, edge)
+		local neighbourY = f_slotPos(true, neighbour, lookX, neighbour)
+		local pitch = math.abs(edgeY - neighbourY)
+		if py > inside then
+			return edgeY + (py - edge) * pitch
+		end
+		return edgeY - (edge - py) * pitch
+	end
+
 	local function slotOffset(slotX, slotY, stepsBack)
 		local px = slotX + dirX * stepsBack
 		local py = slotY + dirY * stepsBack
 		local lx = f_clampSlot(px, w)
 		local ly = f_clampSlot(py, h)
-		return f_slotPos(false, px - shift, lx, ly), f_slotPos(true, py, lx, ly)
+		return f_slotPos(false, px - shift, lx, ly), fanY(py, lx)
 	end
 
 	-- pane slot coordinate of a grid position (not clamped: the row/column one
@@ -12220,11 +13327,15 @@ local function buildSideDrawList(drawList, side)
 	}
 
 	-- during a scroll the row/column leaving the pane still has to be drawn
+	-- Cell Projection ON: the row that leaves the pane disappears the moment
+	-- the hidden row slides in (it used to stay on screen above the pane until
+	-- the slide ended).  Set slideLeavingRowVisible = true to bring it back.
 	local first, last = top, top + h - 1
+	local keepLeavingRow = slideLeavingRowVisible or not f_cellProjection()
 	if frac > 0 and dir[2] == 1 then
-		first = top - 1
+		if keepLeavingRow then first = top - 1 end
 	elseif frac > 0 and dir[2] == -1 then
-		last = top + h
+		if keepLeavingRow then last = top + h end
 	end
 	local firstC, lastC = left, left + w - 1
 	if frac > 0 and dir[1] == 1 then
@@ -12241,6 +13352,11 @@ local function buildSideDrawList(drawList, side)
 		return math.max(0, math.min(w - 1, x - left)),
 			math.max(0, math.min(h - 1, y - top))
 	end
+	-- "Show empty boxes": the dense grid pads its last row with filler slots
+	-- (skip + no raw cell) and those are the only empty boxes the pane has.  On,
+	-- they are drawn as the motif's cell.bg with no portrait; off, the pane hides
+	-- them like before.
+	local showEmpty = f_generalCfg().showemptyboxes ~= false
 	for r = first, last do
 		if r >= 0 and r < n then
 			local row = start.t_grid[r + 1]
@@ -12248,10 +13364,10 @@ local function buildSideDrawList(drawList, side)
 				for c = firstC, lastC do
 					if c >= 0 and c < cols then
 						local cell = row[c + 1]
-						if cell ~= nil and cell.skip ~= 1 then
+						if cell ~= nil and (cell.skip ~= 1 or (showEmpty and cell.raw == nil)) then
 							local sc, sr = slotOf(c, r)
 							local dx, dy = panePlace(c - left, r - top)
-							addCell(drawList, cell, dx, dy, c, r, ax, ay, sc, sr, side)
+							addCell(drawList, cell, dx, dy, c, r, ax, ay, sc, sr, side, scales)
 						end
 					end
 				end
@@ -12261,6 +13377,27 @@ local function buildSideDrawList(drawList, side)
 end
 
 local slidingSeparateCursorDraw = false
+
+-- Cycling a select.def `slot` rewrites start.t_grid in place with a different
+-- char/char_ref for the same dense cell.  Fold those into the draw-list
+-- signature; otherwise the cached pane keeps the portrait from before the swap.
+local function f_slideCellCharsSig()
+    local sig = 0
+    local g = start.t_grid
+    if type(g) ~= "table" then return sig end
+    for r = 1, #g do
+        local row = g[r]
+        if type(row) == "table" then
+            for c = 1, #row do
+                local cell = row[c]
+                if type(cell) == "table" then
+                    sig = sig + (tonumber(cell.char_ref) or -1) * (r * 31 + c)
+                end
+            end
+        end
+    end
+    return sig
+end
 
 function start.newUpdateDrawList()
 	cellProjMemo = nil
@@ -12326,10 +13463,17 @@ function start.newUpdateDrawList()
 			, left = slideView[side].left
 			, selX = start.c ~= nil and start.c[side] and math.floor(f_num(start.c[side].selX, 0)) or -1
 			, selY = start.c ~= nil and start.c[side] and math.floor(f_num(start.c[side].selY, 0)) or -1
-			, time = slideTimeSide[side] or 0
+			-- Quantised slide time: the raw timer changes every frame of a
+			-- transition and forced a full ~400-item rebuild at 60 fps.
+			-- Two steps per frame keeps the motion smooth enough without the hitch.
+			, time = math.floor((slideTimeSide[side] or 0) / 2)
 			, rows = gridRows()
 			, cols = f_cols()
+			, chars = f_slideCellCharsSig()
 			, proj = f_cellProjection() and 1 or 0
+			-- the empty boxes are part of the drawn pane, so toggling them has to
+			-- throw the cached list away instead of waiting for a cursor move
+			, se = (f_generalCfg().showemptyboxes ~= false) and 1 or 0
 			, ph = paneH
 			, pw = paneW
 			, n = p ~= nil and p.t_selected and #p.t_selected or 0
@@ -12534,6 +13678,10 @@ local slideMove, slideDraw
 
 hook.add("start.f_selectScreen", "selectScreenDecider", function()
 	if selectScreenStyle ~= 'sliding' then return end
+	-- The settings panel draws its own preview behind the rows; drawing the
+	-- live window too would add a third pane in the middle of the screen.
+	-- published by the host: the module environment cannot see its local S
+	if selectConfigPanelOpen then return end
 
 	-- Cursor scale is applied in f_drawNewCursor (general.cursor.scale) so we
 	-- don't overwrite motif cursor base scale or double-apply it.
@@ -12541,6 +13689,17 @@ hook.add("start.f_selectScreen", "selectScreenDecider", function()
 	if slideMove ~= nil and start.f_cellMovement ~= slideMove then
 		slog("HEAL f_cellMovement was replaced")
 		start.f_cellMovement = slideMove
+	end
+	-- f_applyStyle restores every STYLE_FNS from the engine snapshot when the
+	-- panel switches styles; the dense grid is still in place, so the raw
+	-- resolvers would index main.t_selGrid with a dense cell and crash.
+	if denseSlotSelected ~= nil and start.f_slotSelected ~= denseSlotSelected then
+		slog("HEAL f_slotSelected was replaced")
+		start.f_slotSelected = denseSlotSelected
+	end
+	if denseSelGrid ~= nil and start.f_selGrid ~= denseSelGrid then
+		slog("HEAL f_selGrid was replaced")
+		start.f_selGrid = denseSelGrid
 	end
 	if slideDraw ~= nil and start.newUpdateDrawList ~= slideDraw then
 		slog("HEAL newUpdateDrawList was replaced")
@@ -12705,7 +13864,7 @@ hook.add("start.f_selectScreen", "selectScreenDecider", function()
 	-- Draw cursors after cells so they remain visible on top.
 	drawSlidingCursors()
 
-	slideDbgFrame = slideDbgFrame + 1
+	slideDbgFrame = (slideDbgFrame or 0) + 1
 	if slideDbgFrame % 20 == 0 then
 		local c1 = start.c and start.c[1]
 		local c2 = start.c and start.c[2]
@@ -12888,8 +14047,14 @@ function start.f_cellMovement(selX, selY, cmd, side, snd, dir)
 	end
 	local function validCell(x, y)
 		local t = cellAt(x, y)
-		return t ~= nil and (t.char ~= nil or motif.select_info.moveoveremptyboxes)
-			and t.skip ~= 1 and t.hidden ~= 2
+		local slideMoveEmpty = (type(f_generalCfg) == "function" and type(f_generalCfg()) == "table"
+			and f_generalCfg().moveoveremptyboxes ~= false)
+		if slideMoveEmpty == nil then slideMoveEmpty = false end
+		-- "Move over empty boxes": the padded filler slots are empty boxes, so
+		-- they are walkable only while that setting is on (the engine's own
+		-- rule for cells with no character).
+		return t ~= nil and (t.char ~= nil or slideMoveEmpty)
+			and (t.skip ~= 1 or (slideMoveEmpty and t.raw == nil)) and t.hidden ~= 2
 	end
 	-- rightmost selectable column of a row (the roster's last character, on
 	-- the last row)
@@ -13202,7 +14367,34 @@ local denseSlotSelected = function(cell, side, cmd, player, x, y)
 	end
 	local raw = cellToRaw[cell]
 	if raw == nil then return false, false end
-	return engineSlotSelected(raw, side, cmd, player, x, y)
+	-- Moving over an empty slot can land on a dense index whose raw entry is
+	-- no longer in main.t_selGrid; cycling it would index nil.chars.
+	if type(main) ~= "table" or type(main.t_selGrid) ~= "table"
+	   or type(main.t_selGrid[raw]) ~= "table"
+	   or type(main.t_selGrid[raw].chars) ~= "table" then
+		return false, false
+	end
+	if type(selectConfigSlotCycle) ~= "function" then
+		return engineSlotSelected(raw, side, cmd, player, x, y)
+	end
+	-- The cycle resolves the chosen character through the raw roster reader, so
+	-- the dense wrapper never hands it a cell it cannot map back.
+	local selected, changed = selectConfigSlotCycle(raw, side, cmd, player, engineSelGrid)
+	if changed then
+		-- keep the dense grid cell under the cursor in sync, exactly like the
+		-- engine's own updateGridSlot does for native (t_grid[y + 1][x + 1])
+		local entry = engineSelGrid(raw)
+		local selX = math.floor(f_num(x, (start.c and start.c[player] and start.c[player].selX) or 0))
+		local selY = math.floor(f_num(y, (start.c and start.c[player] and start.c[player].selY) or 0))
+		local row = type(start.t_grid) == "table" and start.t_grid[selY + 1] or nil
+		local box = type(row) == "table" and row[selX + 1] or nil
+		if type(entry) == "table" and type(box) == "table" then
+			box.char, box.char_ref, box.hidden, box.skip =
+				entry.char, entry.char_ref, entry.hidden, entry.skip
+		end
+		start.needUpdateDrawList = true
+	end
+	return selected, changed
 end
 
 start.f_selGrid = denseSelGrid
@@ -13308,6 +14500,11 @@ local STAGE_SLIDING_DEFAULTS = {
     cursorTime = 8,            -- ticks per cursor frame
     randomX    = 0,            -- RANDOM cell: sprite offset from the cell anchor
     randomY    = 0,
+    slotX      = -27,          -- multi-stage icon: offset from the cell anchor
+    slotY      = -197,
+    slotAngle  = 0,            -- icon rotation, in degrees
+    slotScaleX = 0.11,         -- icon scale, independent of the portrait
+    slotScaleY = 0.11,
     direction  = "down",       -- "down" hides rows, "right" hides columns
     order      = "left",       -- "left" fills a row, "up" fills a column
     time       = 12,           -- slide length, in frames
@@ -13340,9 +14537,23 @@ local STAGE_TEXT_FONT_SCALE      = 1     -- Multiplier over the screenpack's tex
 -- the carousel it needs its own scale and screen position.  Globals on purpose:
 -- the test harness compiles this file at the top level of one chunk, where the
 -- 200-local limit is already reached (see DRAW_ROW_LOGOS).
-STAGE_RANDOM_SCALE               = 1     -- Multiplier over the sprite's own scale
+STAGE_RANDOM_SCALE               = 0.25  -- Multiplier over the sprite's own scale
 STAGE_RANDOM_OFFSET_X            = 0     -- Extra X over the cell position
 STAGE_RANDOM_OFFSET_Y            = 0     -- Extra Y over the cell position
+-- Multi-stage slot icon: the screenpack's stage.portrait.slot picture, drawn
+-- inside a thumbnail whose slot holds more than one stage (the same sprite the
+-- engine shows on its own stage screen).  Globals for the same 200-local
+-- reason as the RANDOM cell numbers above, and one set per style: Carousel
+-- (these), Sliding ([Stage Sliding] stage.sliding.slot.*) and Native
+-- ([Native stage] stage.native.portrait.slot.*) never write each other's.
+STAGE_SLOT_OFFSET_X              = -27   -- icon offset from the cell anchor
+STAGE_SLOT_OFFSET_Y              = -197
+STAGE_SLOT_ANGLE                 = 0     -- icon rotation, in degrees
+STAGE_SLOT_SCALE_X               = 0.11  -- icon scale, independent of the portrait
+STAGE_SLOT_SCALE_Y               = 0.11
+local CAR_CURSOR_SHOW            = true  -- Animated cursor on the stage carousel
+local CAR_CURSOR_POS_X           = 0
+local CAR_CURSOR_POS_Y           = 0
 
 -- Manual overrides
 local STAGE_SPACING_X_OVERRIDE   = nil   -- Force horizontal spacing manually; nil = automatic/default
@@ -13425,10 +14636,46 @@ local carouselForceStageNo = nil
 local lastAppliedStageNo = nil
 local lastSyncedStageNo = nil
 
+-- Stage slots.  A grid cell holds a stage ref, but the engine's cursor counts
+-- menu POSITIONS: main.t_selectableStageSlots[i] is one select.def slot (every
+-- plain [ExtraStages] line is a slot of its own) and group.slot is the member
+-- shown in it.  stageGroupOfRef maps a ref back to its position, so a slot
+-- change rewrites the cells that show it and every pushed value stays a
+-- position the engine's f_stageMenuRef() can resolve.
+local stageGroupOfRef = {}
+
 local hookInstalled = {}
 local originalFunctions = {}
 
 local original_f_stageMenu = start.f_stageMenu
+
+-- Both stage styles now use the engine's own stage cursor: stageListNo is a
+-- position in main.t_selectableStageSlots (one position per select.def stage
+-- slot) and group.available[group.slot] is the member shown there.  The classic
+-- screen keeps the engine's own resolver, because there the engine moves that
+-- number in a start.lua upvalue this chunk cannot read.  The fallback keeps the
+-- lookup nil-safe: start.f_selectScreen indexes the result right after
+-- f_stageMenu (that was the '.anim_data' crash).
+local engine_f_stageMenuRef = start.f_stageMenuRef
+
+local function f_stageMenuRef()
+    if STAGE_SELECT_STYLE == "classic" and type(engine_f_stageMenuRef) == "function" then
+        return engine_f_stageMenuRef()
+    end
+    local slots = main and main.t_selectableStageSlots
+    if type(slots) ~= "table" then return nil end
+    local n = tonumber(stageListNo) or tonumber(start and start.stageListNo)
+    local group = n ~= nil and slots[n] or nil
+    local ref = group and group.available and group.available[group.slot or 1]
+    if ref ~= nil then return ref end
+    for _, g in ipairs(slots) do
+        local r = g.available and g.available[g.slot or 1]
+        if r ~= nil then return r end
+    end
+    return nil
+end
+
+start.f_stageMenuRef = f_stageMenuRef
 
 local dumpDone = false
 
@@ -13842,6 +15089,11 @@ local carouselCfgDefaults = {
     STAGE_RANDOM_SCALE = STAGE_RANDOM_SCALE,
     STAGE_RANDOM_OFFSET_X = STAGE_RANDOM_OFFSET_X,
     STAGE_RANDOM_OFFSET_Y = STAGE_RANDOM_OFFSET_Y,
+    STAGE_SLOT_OFFSET_X = STAGE_SLOT_OFFSET_X,
+    STAGE_SLOT_OFFSET_Y = STAGE_SLOT_OFFSET_Y,
+    STAGE_SLOT_ANGLE = STAGE_SLOT_ANGLE,
+    STAGE_SLOT_SCALE_X = STAGE_SLOT_SCALE_X,
+    STAGE_SLOT_SCALE_Y = STAGE_SLOT_SCALE_Y,
     STAGE_SELECT_DEF_FALLBACK = STAGE_SELECT_DEF_FALLBACK,
     DRAW_STAGE_BG = DRAW_STAGE_BG,
     STAGE_BG_LAYERN0 = STAGE_BG_LAYERN0,
@@ -13941,6 +15193,15 @@ local function f_applyCfgOverrides()
     stageSlidingCursorAnim, stageSlidingCursorTried = nil, false
     local srp = f_cfgList("stage.sliding.random.pos")
     if srp ~= nil then stageSlidingCfg.randomX, stageSlidingCfg.randomY = srp[1], srp[2] or 0 end
+    -- multi-stage slot icon: its own numbers, written only in this block
+    local ssp = f_cfgList("stage.sliding.slot.offset")
+    if ssp ~= nil then stageSlidingCfg.slotX, stageSlidingCfg.slotY = ssp[1], ssp[2] or 0 end
+    stageSlidingCfg.slotAngle = f_cfgNumber("stage.sliding.slot.angle", stageSlidingCfg.slotAngle)
+    local sss = f_cfgList("stage.sliding.slot.scale")
+    if sss ~= nil then
+        stageSlidingCfg.slotScaleX = sss[1] or stageSlidingCfg.slotScaleX
+        stageSlidingCfg.slotScaleY = sss[2] or sss[1] or stageSlidingCfg.slotScaleY
+    end
     stageSlidingCfg.time     = math.floor(f_cfgNumber("stage.sliding.time", stageSlidingCfg.time))
     if stageSlidingCfg.time < 1 then stageSlidingCfg.time = 1 end
     local sd = string.lower(tostring(f_cfgString("stage.sliding.direction", stageSlidingCfg.direction)))
@@ -13967,6 +15228,14 @@ local function f_applyCfgOverrides()
     STAGE_RANDOM_SCALE         = f_cfgNumber("STAGE_RANDOM_SCALE", STAGE_RANDOM_SCALE)
     STAGE_RANDOM_OFFSET_X      = f_cfgNumber("STAGE_RANDOM_OFFSET_X", STAGE_RANDOM_OFFSET_X)
     STAGE_RANDOM_OFFSET_Y      = f_cfgNumber("STAGE_RANDOM_OFFSET_Y", STAGE_RANDOM_OFFSET_Y)
+    STAGE_SLOT_OFFSET_X        = f_cfgNumber("STAGE_SLOT_OFFSET_X", STAGE_SLOT_OFFSET_X)
+    STAGE_SLOT_OFFSET_Y        = f_cfgNumber("STAGE_SLOT_OFFSET_Y", STAGE_SLOT_OFFSET_Y)
+    STAGE_SLOT_ANGLE           = f_cfgNumber("STAGE_SLOT_ANGLE", STAGE_SLOT_ANGLE)
+    STAGE_SLOT_SCALE_X         = f_cfgNumber("STAGE_SLOT_SCALE_X", STAGE_SLOT_SCALE_X)
+    STAGE_SLOT_SCALE_Y         = f_cfgNumber("STAGE_SLOT_SCALE_Y", STAGE_SLOT_SCALE_Y)
+    CAR_CURSOR_SHOW            = f_cfgBool("STAGE_CURSOR_SHOW", true)
+    CAR_CURSOR_POS_X           = f_cfgNumber("STAGE_CURSOR_POS_X", 0)
+    CAR_CURSOR_POS_Y           = f_cfgNumber("STAGE_CURSOR_POS_Y", 0)
 
     STAGE_SPACING_X_OVERRIDE   = f_cfgNumber("STAGE_SPACING_X_OVERRIDE", STAGE_SPACING_X_OVERRIDE)
     STAGE_SPACING_Y_OVERRIDE   = f_cfgNumber("STAGE_SPACING_Y_OVERRIDE", STAGE_SPACING_Y_OVERRIDE)
@@ -14054,6 +15323,10 @@ local function f_applyCfgOverrides()
         scale   = f_cfgList("stage.portrait.loading.scale"),
         layerno = f_cfgNumber("stage.portrait.loading.layerno", nil),
     },
+    boxSlot         = {
+        anim = f_cfgNumber("stage.portrait.slot.anim", nil),
+        spr  = f_cfgList("stage.portrait.slot.spr"),
+    },
     -- The engine's own stage block ([Select Info] stage.pos, the portrait and
     -- the name font), written by the "classic" stage rows.  Independent from
     -- the keys above: each style keeps its own placement.
@@ -14061,6 +15334,12 @@ local function f_applyCfgOverrides()
     nativeScale     = f_cfgList("stage.native.portrait.scale"),
     nativeFontScale = f_cfgNumber("stage.native.font.scale", nil),
     nativeFontPos   = f_cfgList("stage.native.font.pos"),
+    -- Multi-stage icon of the engine's own stage screen (the pack's
+    -- stage.portrait.slot).  Own numbers; the carousel and sliding ones are
+    -- written in their own sections and never reach this.
+    nativeSlotOffset = f_cfgList("stage.native.portrait.slot.offset"),
+    nativeSlotAngle  = f_cfgNumber("stage.native.portrait.slot.angle", nil),
+    nativeSlotScale  = f_cfgList("stage.native.portrait.slot.scale"),
 }
 end
 
@@ -14223,8 +15502,6 @@ local carouselStageAppliedMotif = nil
 -- boxes).  The panel can send the stage screen back to the engine's own list
 -- ("classic"), which must show the screenpack's values again, so the fields
 -- this module writes are copied once, before the first rewrite.
-local stageMotifOriginal = nil
-
 -- What the classic placement last pushed onto the materialized thumbnails (the
 -- clip rect, the scale, the parked boxes) and whether something rewrote them
 -- since (a restore, or the carousel drawing its full-screen rect over them).
@@ -14253,7 +15530,7 @@ local function f_snapshotStageMotif()
         if type(b) ~= "table" then return nil end
         return {spr = f_copyPair(b.spr), anim = b.anim, offset = f_copyPair(b.offset),
                 scale = f_copyPair(b.scale), layerno = b.layerno, pos = f_copyPair(b.pos),
-                AnimData = b.AnimData}
+                angle = tonumber(b.angle), AnimData = b.AnimData}
     end
     local function text(sec)
         if type(sec) ~= "table" then return nil end
@@ -14274,6 +15551,9 @@ local function f_snapshotStageMotif()
                 and {art.window[1], art.window[2], art.window[3], art.window[4]} or art.window,
             AnimData = art.AnimData,
             bg = box(art.bg), random = box(art.random), loading = box(art.loading),
+            -- multi-stage icon: its own numbers, so a key the def does not
+            -- spell out hands that part back to the screenpack
+            slot = box(art.slot),
         }
     end
 end
@@ -14376,6 +15656,16 @@ local function f_restoreStageMotif()
         f_restoreBox(art.bg, oa.bg)
         f_restoreBox(art.random, oa.random)
         f_restoreBox(art.loading, oa.loading)
+        -- multi-stage icon must come back with the rest of the portrait block;
+        -- without it the native preview has no AnimData to draw
+if type(oa.slot) == "table" then
+    if type(art.slot) ~= "table" then art.slot = {} end
+    -- Preserve AnimData if it exists in the current motif (preview context)
+    local keepAnimData = art.slot.AnimData
+    f_restoreBox(art.slot, oa.slot)
+    if keepAnimData ~= nil then art.slot.AnimData = keepAnimData end
+    if oa.slot.angle ~= nil then art.slot.angle = oa.slot.angle end
+end
         if type(o.pos) == "table" then
             local px, py = tonumber(o.pos[1]) or 0, tonumber(o.pos[2]) or 0
             f_parkStageBox(art.bg, oa.bg, px, py)
@@ -14509,6 +15799,59 @@ local function f_applyClassicStagePlacement()
         -- the thumbnails materialized from here on read this one
         art.scale = {scale[1], scale[2]}
     end
+    -- Multi-stage icon (the screenpack's stage.portrait.slot, drawn by the
+    -- engine's own list builder when the slot has several stages).  Numbers are
+    -- the pack's own units -- the same the [Select Info] block uses -- and a key
+    -- the def does not spell out hands that part back to the screenpack.
+    local slotCfg = nil
+    local slot = art ~= nil and type(art.slot) == "table" and art.slot or nil
+    if slot ~= nil then
+        local oSlot = type(oa.slot) == "table" and oa.slot or nil
+        local no = s.nativeSlotOffset
+        if type(no) == "table" then
+            slot.offset = {tonumber(no[1]) or 0, tonumber(no[2]) or 0}
+        elseif oSlot ~= nil and type(oSlot.offset) == "table" then
+            slot.offset = {oSlot.offset[1], oSlot.offset[2]}
+        end
+        local na = s.nativeSlotAngle
+        if na ~= nil then
+            slot.angle = na
+        elseif oSlot ~= nil and oSlot.angle ~= nil then
+            slot.angle = oSlot.angle
+        end
+        local ns = s.nativeSlotScale
+        if type(ns) == "table" then
+            slot.scale = {tonumber(ns[1]) or 1, tonumber(ns[2]) or tonumber(ns[1]) or 1}
+        elseif oSlot ~= nil and type(oSlot.scale) == "table" then
+            slot.scale = {oSlot.scale[1], oSlot.scale[2]}
+        end
+        slotCfg = table.concat({
+            tonumber(slot.offset and slot.offset[1]) or 0,
+            tonumber(slot.offset and slot.offset[2]) or 0,
+            tonumber(slot.angle) or 0,
+            tonumber(slot.scale and slot.scale[1]) or 1,
+            tonumber(slot.scale and slot.scale[2]) or 1,
+        }, ",")
+        -- The engine draws this icon with main.f_animPosDraw(anim), i.e. at the
+        -- position baked into the anim (stage.pos + offset at motif load), so
+        -- the numbers above only reach the screen once the handle is moved --
+        -- the same treatment f_parkStageBox gives the cell boxes.
+        local slotAnim = slot.AnimData
+        if slotAnim ~= nil then
+            local sox = tonumber(slot.offset and slot.offset[1]) or 0
+            local soy = tonumber(slot.offset and slot.offset[2]) or 0
+            if type(animSetPos) == "function" then
+                pcall(animSetPos, slotAnim, sox + px, soy + py)
+            end
+            if type(animSetScale) == "function" and type(slot.scale) == "table" then
+                pcall(animSetScale, slotAnim, tonumber(slot.scale[1]) or 1,
+                    tonumber(slot.scale[2]) or tonumber(slot.scale[1]) or 1)
+            end
+            if type(animSetAngle) == "function" then
+                pcall(animSetAngle, slotAnim, tonumber(slot.angle) or 0)
+            end
+        end
+    end
     f_applyNativeStageText(stg, px, py)
 
     local w = oa.window
@@ -14523,6 +15866,7 @@ local function f_applyClassicStagePlacement()
     -- numbers (or a rewrite from elsewhere) changed the result
     local sig = table.concat({
         px, py, ox, oy, scale[1], scale[2],
+        slotCfg or "",
         rect and rect[1] or "", rect and rect[2] or "",
         rect and rect[3] or "", rect and rect[4] or "",
     }, ",")
@@ -14587,6 +15931,20 @@ local function f_nativeStageBase(key, comp)
         if type(sc) ~= "table" then return nil end
         return tonumber(sc[comp])
     end
+    -- multi-stage icon: the screenpack's own numbers, read back in the units
+    -- the rows edit (the pack's), so an untouched install prints them here
+    if key == "stage.native.portrait.slot.offset" or key == "stage.native.portrait.slot.scale" then
+        local slot = o.portrait and o.portrait.slot
+        local v = type(slot) == "table"
+            and slot[key == "stage.native.portrait.slot.offset" and "offset" or "scale"] or nil
+        if type(v) ~= "table" then return nil end
+        return tonumber(v[comp])
+    end
+    if key == "stage.native.portrait.slot.angle" then
+        local slot = o.portrait and o.portrait.slot
+        if type(slot) ~= "table" then return nil end
+        return tonumber(slot.angle)
+    end
     return nil
 end
 
@@ -14607,6 +15965,12 @@ end
 
 local function f_applyCarouselStageSettings()
     local s = carouselStageSettings
+    -- Re-read the (possibly just-edited) main position so a change to
+    -- "Main offset X/Y" is not reverted to the value captured at load.
+    if type(f_cfgList) == "function" then
+        local sp = f_cfgList("stage.pos")
+        if sp ~= nil then s.stagePos = sp end
+    end
     if motif == nil or motif.select_info == nil then return end
     if carouselStageAppliedMotif == motif then return end
     local stg = motif.select_info.stage
@@ -14638,6 +16002,32 @@ local function f_applyCarouselStageSettings()
         f_writeStageBox(art.bg, s.boxBg)
         f_writeStageBox(art.random, s.boxRandom)
         f_writeStageBox(art.loading, s.boxLoading)
+    end
+    local originalSlot = stageMotifOriginal and stageMotifOriginal.portrait
+        and stageMotifOriginal.portrait.slot
+    local slotCfg = s.boxSlot
+    if type(slotCfg) == "table" and (slotCfg.anim ~= nil or slotCfg.spr ~= nil) then
+        if type(art.slot) ~= "table" and type(originalSlot) == "table" then
+            art.slot = {}
+            for k, v in pairs(originalSlot) do art.slot[k] = v end
+        end
+        if type(art.slot) == "table" then
+            -- Keep the anim handle so the icon stays drawable in preview/live
+            -- (nil'ing it made f_ensureStageSlotAnim fall back to a snapshot
+            -- that could already have lost AnimData).  Only drop it when the
+            -- anim number actually changed, so a new sprite can be materialized
+            -- on the next reload.
+            local oldAnim = art.slot.anim
+            if slotCfg.anim ~= nil and oldAnim ~= nil
+               and tonumber(slotCfg.anim) ~= tonumber(oldAnim) then
+                art.slot.AnimData = nil
+            end
+            f_pickAnimOrSpr(art.slot, slotCfg.anim, slotCfg.spr)
+        end
+    elseif type(art.slot) == "table" and type(originalSlot) == "table" then
+        art.slot.spr = f_copyPair(originalSlot.spr)
+        art.slot.anim = originalSlot.anim
+        art.slot.AnimData = originalSlot.AnimData
     end
 end
 
@@ -14678,6 +16068,13 @@ end
 -- =====================================================================
 local function f_setupStageCarouselDisplay()
     if motif == nil or motif.select_info == nil or motif.select_info.stage == nil then return end
+    -- Do not re-read system.def here.  The panel's applyOverrides() path
+    -- already reloads the file, merges pending edits and calls
+    -- cfgMenu.f_applyLive(), which refreshes the motif and invalidates the
+    -- cached carousel geometry.  Re-reading on every draw can overwrite the
+    -- just-applied runtime values (especially when the panel is editing its
+    -- in-memory/JSON override set) while the per-motif guard still considers
+    -- the motif current, leaving the preview stuck on old positions/spacing.
     f_applyCarouselStageSettings()
 
     -- The bg/RANDOM boxes carry their position INSIDE the anim (offset +
@@ -14734,7 +16131,11 @@ local function f_setupStageCarouselDisplay()
         stageSpacingY = STAGE_SPACING_Y_OVERRIDE or STAGE_CELL_SPACING_Y
     end
 
-    if HIDE_NATIVE_STAGE_PORTRAIT then
+    -- The panel preview draws its own handles. Outside the panel, suppress the
+    -- native slot handle so the configured module marker is not drawn twice.
+    local panelOpen = (stagePreviewSlotIcon == true)
+        or (rawget(_G, "selectConfigPanelOpen") == true)
+    if HIDE_NATIVE_STAGE_PORTRAIT and not panelOpen then
         local hiddenPos = {25000, 25000}
         if motif.select_info.stage.portrait ~= nil then
             if motif.select_info.stage.portrait.pos ~= nil then
@@ -14754,6 +16155,9 @@ local function f_setupStageCarouselDisplay()
             if motif.select_info.stage.portrait.random ~= nil then
                 motif.select_info.stage.portrait.random.AnimData = nil
             end
+            if type(motif.select_info.stage.portrait.slot) == "table" then
+                motif.select_info.stage.portrait.slot.AnimData = nil
+            end
         end
         motif.select_info.stage.pos = hiddenPos
     end
@@ -14771,6 +16175,7 @@ local function f_parseSelectDefRowsOnce()
 
     if ok and raw ~= nil then
         local inSection = false
+        local inSlot = false
         local currentRow = {}
 
         for line in (raw .. "\n"):gmatch("(.-)\r?\n") do
@@ -14784,13 +16189,24 @@ local function f_parseSelectDefRowsOnce()
                         currentRow = {}
                     end
                 elseif trimmed ~= "" and not trimmed:match("^;") then
+                    -- select.def slot blocks wrap their stages in "slot {" ... "}":
+                    -- the members are still listed in file order, so only the
+                    -- braces are dropped instead of being read as stage paths
+                    -- (an extra entry per slot shifted every later row of the
+                    -- carousel grid).  Several stages per line are counted too,
+                    -- the same way the engine adds them.
                     local noComment = trimmed:gsub(";.*$", "")
-                    local path = noComment:match("^([^,]+)")
-                    if path then
-                        path = path:match("^%s*(.-)%s*$")
-                        if path ~= "" and path:lower() ~= "newline" then
-                            table.insert(currentRow, path)
-                        end
+                    -- One entry per MENU POSITION, the way the engine groups
+                    -- [ExtraStages]: a plain line is a position of its own, and
+                    -- a "slot { ... }" block (even spread over several lines)
+                    -- is a single position holding every listed stage.
+                    if noComment:match("^%s*slot%s*{%s*") then
+                        table.insert(currentRow, 1)
+                        inSlot = not noComment:match("}%s*$")
+                    elseif not inSlot then
+                        table.insert(currentRow, 1)
+                    elseif noComment:match("}%s*$") then
+                        inSlot = false
                     end
                 end
             end
@@ -14808,18 +16224,35 @@ local function f_buildStageGrid()
     stageGrid = {}
     stageHoverInRow = {}
 
-    if main.t_selectableStages == nil or #main.t_selectableStages == 0 then return end
+    stageGroupOfRef = {}
+
+    local slots = type(main.t_selectableStageSlots) == "table" and main.t_selectableStageSlots or nil
+    if slots == nil or #slots == 0 then return end
+
+    -- One cell per menu position (one per stage slot), showing the member the
+    -- slot currently has selected -- the same picture the engine's own stage
+    -- screen would draw for that position.
+    local entries = {}
+    for gi, group in ipairs(slots) do
+        local refs = group.available
+        local ref = refs and (refs[group.slot] or refs[1]) or nil
+        if ref ~= nil then
+            entries[#entries + 1] = ref
+            stageGroupOfRef[ref] = gi
+        end
+    end
+    if #entries == 0 then return end
 
     local rawRows = f_parseSelectDefRowsOnce()
-    local stageIdx = 1
+    local idx = 1
 
     if #rawRows > 0 then
         for _, rawRow in ipairs(rawRows) do
             local row = {}
             for _ = 1, #rawRow do
-                if stageIdx <= #main.t_selectableStages then
-                    table.insert(row, main.t_selectableStages[stageIdx])
-                    stageIdx = stageIdx + 1
+                if idx <= #entries then
+                    table.insert(row, entries[idx])
+                    idx = idx + 1
                 end
             end
             if #row > 0 then
@@ -14829,13 +16262,13 @@ local function f_buildStageGrid()
         end
     end
 
-    if #stageGrid == 0 then
+    -- positions the select.def layout did not describe (hidden stages or ones
+    -- added at runtime by character parameters) still need a cell
+    if idx <= #entries then
         local row = {}
-        for _, stNo in ipairs(main.t_selectableStages) do table.insert(row, stNo) end
-        if #row > 0 then
-            table.insert(stageGrid, row)
-            stageHoverInRow[1] = 1
-        end
+        for i = idx, #entries do table.insert(row, entries[i]) end
+        table.insert(stageGrid, row)
+        stageHoverInRow[#stageGrid] = 1
     end
 
     if INCLUDE_RANDOM_STAGE then
@@ -14872,19 +16305,32 @@ local function f_commitStageSelection(currentStageNo)
         return
     end
 
-    if main.t_selectableStages ~= nil then
-        for i, stNo in ipairs(main.t_selectableStages) do
-            if stNo == currentStageNo then
-                carouselSelectedStageNo = currentStageNo
-                carouselSelectedListNo = i
-                f_applyStageVariables("sync")
-                if lastSyncedStageNo ~= currentStageNo then
-                    f_forceInternalStageSelection(false, false)
-                    lastSyncedStageNo = currentStageNo
+    -- The number pushed to the engine is the slot POSITION, not the index in
+    -- the flat stage pool: f_stageMenuRef() resolves the position to the active
+    -- member, and feeding it a flat index made it answer nil.
+    local gi = stageGroupOfRef[currentStageNo]
+    if gi == nil and type(main.t_selectableStageSlots) == "table" then
+        for i, group in ipairs(main.t_selectableStageSlots) do
+            for _, ref in ipairs(group.available or {}) do
+                if ref == currentStageNo then
+                    gi = i
+                    stageGroupOfRef[currentStageNo] = i
+                    break
                 end
-                return
             end
+            if gi ~= nil then break end
         end
+    end
+
+    if gi ~= nil then
+        carouselSelectedStageNo = currentStageNo
+        carouselSelectedListNo = gi
+        f_applyStageVariables("sync")
+        if lastSyncedStageNo ~= currentStageNo then
+            f_forceInternalStageSelection(false, false)
+            lastSyncedStageNo = currentStageNo
+        end
+        return
     end
 
     carouselSelectedStageNo = currentStageNo
@@ -14902,6 +16348,49 @@ local function f_syncStageListNo()
     end
 
     f_commitStageSelection(stageGrid[stageTrueY][stageTrueX])
+end
+
+-- Slot switching, reused from the engine: start.f_stageSlotSelected() reads the
+-- select.def 'select' commands and [Select Info] cell.slot.next/previous and
+-- moves group.slot, exactly like the engine's own stage screen does.  When the
+-- member changes, every cell showing that position is repainted with the new
+-- stage and the pick is pushed again.
+local function f_stageSlotStep()
+    local slots = type(main.t_selectableStageSlots) == "table" and main.t_selectableStageSlots or nil
+    local gi = carouselSelectedListNo
+    local group = slots and gi and slots[gi] or nil
+    if group == nil then return false, false end
+    local step = start.f_stageSlotSelected
+    if type(step) ~= "function" then return false, false end
+
+    local before = group.available and group.available[group.slot] or nil
+    local ok, selected, handled = pcall(step, group)
+    if not ok then return false, false end
+    local after = group.available and group.available[group.slot] or nil
+    if after == nil or after == before then return selected, handled end
+
+    stageGroupOfRef[after] = gi
+    for r = 1, #stageGrid do
+        local row = stageGrid[r]
+        for c = 1, #row do
+            if stageGroupOfRef[row[c]] == gi then row[c] = after end
+        end
+    end
+    for i = 1, #stageSlidingList do
+        if stageGroupOfRef[stageSlidingList[i]] == gi then stageSlidingList[i] = after end
+    end
+
+    carouselSelectedStageNo = after
+    lastSyncedStageNo = nil
+    f_applyStageVariables("sync:slot")
+    f_forceInternalStageSelection(false, false)
+    if type(resetStagePortraitAnim) == "function" then
+        pcall(resetStagePortraitAnim, after, "anim_data")
+    end
+    if type(main.f_materializeStagePortrait) == "function" then
+        pcall(main.f_materializeStagePortrait, after)
+    end
+    return selected, handled
 end
 
 
@@ -15213,8 +16702,10 @@ local function f_initStageSliding()
     -- open on the stage the engine already had selected, when it is in the list
     stageSlidingIndex = 1
     local want = tonumber(stageNo)
-    if want == nil and tonumber(stageListNo) ~= nil and tonumber(stageListNo) > 0 then
-        want = main.t_selectableStages[tonumber(stageListNo)]
+    local ln = tonumber(stageListNo)
+    if want == nil and ln ~= nil and ln > 0 and type(main.t_selectableStageSlots) == "table" then
+        local g = main.t_selectableStageSlots[ln]
+        want = g and g.available and g.available[g.slot] or nil
     end
     if want ~= nil then
         for i, stNo in ipairs(stageSlidingList) do
@@ -15240,6 +16731,9 @@ end
 local f_selectResetOriginal = start.f_selectReset
 function start.f_selectReset(...)
     if f_selectResetOriginal ~= nil then f_selectResetOriginal(...) end
+    -- The stage module hides the native RANDOM handle while its custom list
+    -- is active. Restore the screenpack motif after the engine reset.
+    pcall(f_restoreStageMotif)
     -- main.f_default() may hand the motif's own [Select Info] values back, so
     -- the stage area is rewritten on every entry into the select screen.
     carouselStageAppliedMotif = nil
@@ -15262,6 +16756,155 @@ end
 -- =====================================================================
 -- DRAW FUNCTIONS
 -- =====================================================================
+-- Multi-stage slot icon -------------------------------------------------
+-- One slot can hold several stages (a slot block in select.def, or several
+-- stages sharing a position): the engine's own stage screen marks that cell
+-- with the pack's stage.portrait.slot picture.  The carousel and the sliding
+-- list draw the same sprite, each with ITS OWN numbers ([Carousel]
+-- STAGE_SLOT_* / [Stage Sliding] stage.sliding.slot.*), on each cell whose slot
+-- really has more than one member. The panel preview forces the marker on its
+-- selected cell, including RANDOM, so its placement can be configured.
+local stagePreviewSlotIcon = false
+local stagePreviewStyle
+local stageSlotIconSig
+local randomStageFallbackAnim, randomStageFallbackKey, randomStageFallbackMotif
+
+-- Reuse the screenpack handle. The engine creates this from its preloaded
+-- stage data, which is not necessarily available through animNew(spr_data).
+local function f_ensureStageSlotAnim()
+    local stg = motif and motif.select_info and motif.select_info.stage
+    local art = type(stg) == "table" and stg.portrait or nil
+    local slot = type(art) == "table" and art.slot or nil
+    if type(slot) ~= "table" then
+        -- recover the whole slot table from the snapshot
+        local os = stageMotifOriginal and stageMotifOriginal.portrait and stageMotifOriginal.portrait.slot
+        if type(os) == "table" and type(art) == "table" then
+            art.slot = {}
+            for k, v in pairs(os) do art.slot[k] = v end
+            slot = art.slot
+        else
+            return nil
+        end
+    end
+    local originalSlot = stageMotifOriginal and stageMotifOriginal.portrait
+        and stageMotifOriginal.portrait.slot
+    local anim = slot.AnimData
+        or (type(originalSlot) == "table" and originalSlot.AnimData)
+    if anim ~= nil then slot.AnimData = anim end
+    return anim, slot
+end
+
+
+local function f_stageSlotGroup(stageNo)
+    if stageNo == nil or stageNo == RANDOM_STAGE_MARKER then return nil end
+    local gi = stageGroupOfRef[stageNo]
+    local slots = (type(main) == "table") and main.t_selectableStageSlots or nil
+    local group = (gi ~= nil and type(slots) == "table") and slots[gi] or nil
+    if type(group) ~= "table" or type(group.available) ~= "table" then return nil end
+    return group
+end
+
+local function f_drawStageSlotIcon(stageNo, x, y, cfg)
+    local group = f_stageSlotGroup(stageNo)
+    if type(x) ~= "number" or type(y) ~= "number" then return end
+    -- Live drawing follows the engine's multi-stage rule. During the options
+    -- preview, force one marker at the selected cell (including RANDOM) so the
+    -- placement settings remain visible and editable.
+    local c = (type(cfg) == "table") and cfg or nil
+    local count = type(group) == "table" and #group.available or 0
+    local preview = (c ~= nil and c.preview == true)
+        or stagePreviewSlotIcon == true
+        or rawget(_G, "selectConfigPanelOpen") == true
+    if count < 2 and not preview then return end
+
+    local anim, slot = f_ensureStageSlotAnim()
+    local sig = tostring(preview) .. "|" .. tostring(count) .. "|" .. tostring(anim ~= nil)
+    if sig ~= stageSlotIconSig then
+        stageSlotIconSig = sig
+        dbg("slot icon: preview=" .. tostring(preview) .. " count=" .. tostring(count)
+            .. " anim=" .. tostring(anim ~= nil)
+            .. " group=" .. tostring(group ~= nil)
+            .. " panel=" .. tostring(selectConfigPanelOpen))
+    end
+    if anim == nil or type(main.f_animPosDraw) ~= "function" then return end
+    if type(slot) ~= "table" then slot = {} end
+
+    local angle = tonumber(c and c.angle) or tonumber(STAGE_SLOT_ANGLE) or 0
+    local sclX = tonumber(c and c.scaleX) or tonumber(STAGE_SLOT_SCALE_X) or 1
+    local sclY = tonumber(c and c.scaleY) or tonumber(STAGE_SLOT_SCALE_Y) or sclX
+    local offX = tonumber(c and c.offX) or tonumber(STAGE_SLOT_OFFSET_X) or 0
+    local offY = tonumber(c and c.offY) or tonumber(STAGE_SLOT_OFFSET_Y) or 0
+
+    -- Restore the configured base values after drawing so style overrides do
+    -- not leak into another preview mode.
+    local baseX = (type(slot.scale) == "table") and tonumber(slot.scale[1]) or 1
+    local baseY = (type(slot.scale) == "table") and tonumber(slot.scale[2]) or baseX
+    local baseAngle = tonumber(slot.angle) or 0
+    if type(animSetScale) == "function" then pcall(animSetScale, anim, sclX, sclY) end
+    if type(animSetAngle) == "function" then pcall(animSetAngle, anim, angle) end
+    if type(animSetLayerno) == "function" then
+        pcall(animSetLayerno, anim, tonumber(c and c.layerno) or tonumber(slot.layerno)
+            or tonumber(motif.select_info.stage.portrait.layerno) or 2)
+    end
+    if type(animUpdate) == "function" then pcall(animUpdate, anim) end
+    if type(animSetPos) == "function" then
+        pcall(animSetPos, anim, x + offX, y + offY)
+    end
+    main.f_animPosDraw(anim)
+    -- start.lua draws motif.select_info.stage.portrait.slot.AnimData later in
+    -- the same frame. Keep the original handle available for this draw, then
+    -- hide it from the engine so the configured marker appears only once.
+    if not preview and motif and motif.select_info and motif.select_info.stage
+       and motif.select_info.stage.portrait
+       and motif.select_info.stage.portrait.slot == slot then
+        slot.AnimData = nil
+    end
+    if type(animSetScale) == "function" then pcall(animSetScale, anim, baseX, baseY) end
+    if type(animSetAngle) == "function" then pcall(animSetAngle, anim, baseAngle) end
+end
+
+-- The panel's native stage preview has no engine grid to inherit, so
+-- f_drawNativeStage calls this only for a multi-stage slot. The handle keeps
+-- the screenpack's native position.
+local function f_previewNativeSlotIcon()
+    local anim, slot = f_ensureStageSlotAnim()
+    if anim == nil or type(main.f_animPosDraw) ~= "function" then
+        return
+    end
+    if type(slot) ~= "table" then slot = {} end
+    -- Apply the [Native stage] slot numbers so the five panel rows are visible
+    -- immediately (placement may not have touched this handle yet).
+    local s = carouselStageSettings
+    local ns = (type(s) == "table") and s.nativeSlotScale or nil
+    local na = (type(s) == "table") and s.nativeSlotAngle or nil
+    local sclX = (type(ns) == "table" and tonumber(ns[1])) or (type(slot.scale) == "table" and tonumber(slot.scale[1])) or 1
+    local sclY = (type(ns) == "table" and tonumber(ns[2])) or (type(slot.scale) == "table" and tonumber(slot.scale[2])) or sclX
+    local ang = (na ~= nil and tonumber(na)) or tonumber(slot.angle) or 0
+    local baseX = (type(slot.scale) == "table" and tonumber(slot.scale[1])) or 1
+    local baseY = (type(slot.scale) == "table" and tonumber(slot.scale[2])) or baseX
+    local baseAngle = tonumber(slot.angle) or 0
+    local stg = motif and motif.select_info and motif.select_info.stage
+    local stagePos = type(stg) == "table" and stg.pos or nil
+    local offset = type(slot.offset) == "table" and slot.offset or nil
+    if type(animSetScale) == "function" then pcall(animSetScale, anim, sclX, sclY) end
+    if type(animSetAngle) == "function" then pcall(animSetAngle, anim, ang) end
+    if type(animSetLayerno) == "function" then
+        pcall(animSetLayerno, anim, tonumber(slot.layerno)
+            or tonumber(stg and stg.portrait and stg.portrait.layerno) or 2)
+    end
+    if type(animUpdate) == "function" then pcall(animUpdate, anim) end
+    if type(animSetPos) == "function" then
+        pcall(animSetPos, anim,
+            (tonumber(stagePos and stagePos[1]) or 0) + (tonumber(offset and offset[1]) or 0),
+            (tonumber(stagePos and stagePos[2]) or 0) + (tonumber(offset and offset[2]) or 0))
+    end
+    main.f_animPosDraw(anim)
+    -- FIX: AnimData kept alive (preview-only draw; was nilled here)
+    if type(animSetScale) == "function" then pcall(animSetScale, anim, baseX, baseY) end
+    if type(animSetAngle) == "function" then pcall(animSetAngle, anim, baseAngle) end
+end
+rawset(_G, "_nativeSlotIconFn", f_previewNativeSlotIcon)
+
 local function f_drawStageCell(stageNo, x, y, scaleMul)
     if stageNo == nil then return end
 
@@ -15273,21 +16916,46 @@ local function f_drawStageCell(stageNo, x, y, scaleMul)
         local o = stageMotifOriginal
         local snapBox = type(o) == "table" and type(o.portrait) == "table" and o.portrait.random or nil
 
-        local anim = type(rndBox) == "table" and rndBox.AnimData or nil
-        if anim == nil and type(snapBox) == "table" then anim = snapBox.AnimData end
-        if anim == nil then
-            local rnd = motif.select_info.stage.random
-            anim = type(rnd) == "table" and rnd.AnimData or nil
+        local source = type(rndBox) == "table" and rndBox or snapBox
+        local anim = (type(rndBox) == "table" and rndBox.AnimData)
+            or (type(snapBox) == "table" and snapBox.AnimData)
+            or (motif.select_info.stage.random and motif.select_info.stage.random.AnimData)
+        if anim == nil and source ~= nil and type(animNew) == "function" then
+            local sprData = motif and motif.files and motif.files.spr_data or nil
+            local action = tonumber(source.anim)
+            local group = tonumber(source.spr and source.spr[1])
+            local number = tonumber(source.spr and source.spr[2])
+            local sourceKey = tostring(action) .. ":" .. tostring(group) .. ":" .. tostring(number)
+            if randomStageFallbackMotif == motif and randomStageFallbackKey == sourceKey then
+                anim = randomStageFallbackAnim
+            elseif sprData ~= nil then
+                local ok, built
+                if action ~= nil and action >= 0 then
+                    ok, built = pcall(animNew, sprData, action)
+                elseif group ~= nil and number ~= nil then
+                    ok, built = pcall(animNew, sprData,
+                        string.format("%d,%d, 0,0, -1", group, number))
+                end
+                if ok and built ~= nil then
+                    anim = built
+                    randomStageFallbackAnim = built
+                    randomStageFallbackKey = sourceKey
+                    randomStageFallbackMotif = motif
+                    if type(animReset) == "function" then pcall(animReset, built) end
+                    if type(animSetLayerno) == "function" then
+                        pcall(animSetLayerno, built, tonumber(source.layerno)
+                            or tonumber(art and art.layerno) or 2)
+                    end
+                end
+            end
         end
         if anim == nil then return end
 
         f_applyStageAnimSettings(anim, stageNo)
 
-        -- The picture was laid out for the native box, so its own position stays
-        -- in the sum and STAGE_RANDOM_OFFSET_X/Y correct it onto the cell (the
-        -- draw is additive, like the stage thumbnails').  The scale is handed
-        -- back to the screenpack's value after the draw, so the native screen
-        -- (and classic mode) keep theirs.
+        -- The picture was laid out for the native box. Each style therefore
+        -- positions it relative to that box, while scale is restored after the
+        -- draw so the screenpack's native screen keeps its own values.
         local baseX, baseY = 1, 1
         local scaleBox = type(rndBox) == "table" and rndBox or snapBox
         if type(scaleBox) == "table" and type(scaleBox.scale) == "table" then
@@ -15297,10 +16965,33 @@ local function f_drawStageCell(stageNo, x, y, scaleMul)
         local mul = (tonumber(STAGE_RANDOM_SCALE) or 1) * (tonumber(scaleMul) or 1)
         local canScale = type(animSetScale) == "function"
         if canScale then pcall(animSetScale, anim, baseX * mul, baseY * mul) end
-        main.f_animPosDraw(anim,
-            x + (tonumber(STAGE_RANDOM_OFFSET_X) or 0) + (tonumber(stageSlidingCfg.randomX) or 0),
-            y + (tonumber(STAGE_RANDOM_OFFSET_Y) or 0) + (tonumber(stageSlidingCfg.randomY) or 0),
-            STAGE_LAYERN0)
+        local targetX, targetY
+        if scaleMul ~= nil then
+            -- Carousel offsets are absolute tuning for its own anchor and can
+            -- move RANDOM entirely off the sliding pane. Sliding uses its cell
+            -- position plus the dedicated [Stage Sliding] nudge instead.
+            local sx, sy = f_refScale()
+            targetX = x + (tonumber(stageSlidingCfg.randomX) or 0) * sx
+            targetY = y + (tonumber(stageSlidingCfg.randomY) or 0) * sy
+        else
+            targetX = x + (tonumber(STAGE_RANDOM_OFFSET_X) or 0)
+                + (tonumber(stageSlidingCfg.randomX) or 0)
+            targetY = y + (tonumber(STAGE_RANDOM_OFFSET_Y) or 0)
+                + (tonumber(stageSlidingCfg.randomY) or 0)
+        end
+        local portraitOffset = art and art.offset
+        local randomOffset = scaleBox and scaleBox.offset
+        targetX = targetX + (tonumber(randomOffset and randomOffset[1]) or 0)
+            - (tonumber(portraitOffset and portraitOffset[1]) or 0)
+        targetY = targetY + (tonumber(randomOffset and randomOffset[2]) or 0)
+            - (tonumber(portraitOffset and portraitOffset[2]) or 0)
+        if type(animSetLayerno) == "function" then
+            pcall(animSetLayerno, anim, tonumber(scaleBox and scaleBox.layerno)
+                or tonumber(art and art.layerno) or 2)
+        end
+        if type(animUpdate) == "function" then pcall(animUpdate, anim) end
+        if type(animSetPos) == "function" then pcall(animSetPos, anim, targetX, targetY) end
+        main.f_animPosDraw(anim)
         if canScale then pcall(animSetScale, anim, baseX, baseY) end
         return
     end
@@ -15309,12 +17000,21 @@ local function f_drawStageCell(stageNo, x, y, scaleMul)
     if st == nil then return end
 
     if main.f_preloadBoostStage then pcall(main.f_preloadBoostStage, stageNo) end
+    -- Preview runs outside the real stage screen, so portraits may never have
+    -- been materialized.  Force it here; the engine no-ops once ready.
+    if (st.anim_data == nil or not st.anim_data_ready)
+       and type(main.f_materializeStagePortrait) == "function" then
+        pcall(main.f_materializeStagePortrait, stageNo)
+    end
 
     -- stages whose def has no [Begin Action 9000] keep the engine's invisible
-    -- placeholder anim, so anim_data alone is not proof of a portrait
-    if st.anim_data ~= nil and st.anim_data_ready then
+    -- placeholder anim, so anim_data alone is not proof of a portrait -- but
+    -- without materialize the preview stayed blank forever
+    if st.anim_data ~= nil then
         f_applyStageAnimSettings(st.anim_data, stageNo, scaleMul)
-        main.f_animPosDraw(st.anim_data, x, y, STAGE_LAYERN0)
+        -- do not pass STAGE_LAYERN0 as the 4th arg: main.f_animPosDraw treats
+        -- it as facing; 0 hides the sprite. Layer is set on the anim itself.
+        main.f_animPosDraw(st.anim_data, x, y)
     end
 end
 
@@ -15365,8 +17065,10 @@ local function f_drawStageNameText(stageNo)
     elseif cell ~= nil then
         local st = type(main.t_selStages) == "table" and main.t_selStages[cell] or nil
         if st ~= nil then
-            local idx = nil
-            if type(main.t_selectableStages) == "table" then
+            -- {i} is the menu position, which is also what the engine names
+            -- (the slot position), not the index in the flat stage pool
+            local idx = stageGroupOfRef[cell]
+            if idx == nil and type(main.t_selectableStages) == "table" then
                 for i, stNo in ipairs(main.t_selectableStages) do
                     if stNo == cell then idx = i break end
                 end
@@ -15508,8 +17210,13 @@ local function f_drawStageSliding()
     local pos = stageSlidingCfg.pos or {}
     local ax = (tonumber(pos[1]) or 0) * sx
     local ay = (tonumber(pos[2]) or 0) * sy
+    -- a spacing read that came back 0/absent would pile every cell on the same
+    -- point, so the defaults stand in for it (0 spacing is never a usable
+    -- layout, and the pane then looks like one single stage picture)
     local pitchX = (tonumber(stageSlidingCfg.spacingX) or 0) * sx
+    if pitchX == 0 then pitchX = (tonumber(STAGE_SLIDING_DEFAULTS.spacingX) or 240) * sx end
     local pitchY = (tonumber(stageSlidingCfg.spacingY) or 0) * sy
+    if pitchY == 0 then pitchY = (tonumber(STAGE_SLIDING_DEFAULTS.spacingY) or 100) * sy end
     local offX = tonumber(stageSlidingCfg.posX) or 0
     local offY = tonumber(stageSlidingCfg.posY) or 0
     local scaleMul = tonumber(stageSlidingCfg.scale) or 1
@@ -15544,22 +17251,115 @@ local function f_drawStageSliding()
                 if c >= 0 and c < cols then
                     local i = f_slidingIndexAt(c, r)
                     if i ~= nil then
-                        f_drawStageCell(stageSlidingList[i],
-                            ax + (c - left) * pitchX + offX,
-                            ay + (r - top) * pitchY + offY, scaleMul)
+                        local stageNo = stageSlidingList[i]
+                        local cellX = ax + (c - left) * pitchX + offX
+                        local cellY = ay + (r - top) * pitchY + offY
+                        f_drawStageCell(stageNo, cellX, cellY, scaleMul)
                     end
                 end
             end
         end
     end
 
-    -- last draw of the frame: the cursor sits in front of the portraits
+    -- The cursor is last so it stays in front of the portraits and slot markers.
     local selC, selR = f_slidingCellOf(stageSlidingIndex)
     if selC ~= nil then
-        f_drawStageSlidingCursor(ax + (selC - left) * pitchX + offX,
-                                 ay + (selR - top) * pitchY + offY)
+        local cx = ax + (selC - left) * pitchX + offX
+        local cy = ay + (selR - top) * pitchY + offY
+        f_drawStageSlidingCursor(cx, cy)
+        local markerIndex = stageSlidingIndex
+        local markerC, markerR = f_slidingCellOf(markerIndex)
+        if markerC ~= nil then
+            local markerX = ax + (markerC - left) * pitchX + offX
+            local markerY = ay + (markerR - top) * pitchY + offY
+            -- In the options preview, draw the slot indicator directly over
+            -- the first cell (RANDOM) regardless of its stage-slot membership.
+            f_drawStageSlotIcon(stageSlidingList[markerIndex], markerX, markerY, {
+                offX = tonumber(stageSlidingCfg.slotX) or 0,
+                offY = tonumber(stageSlidingCfg.slotY) or 0,
+                angle = tonumber(stageSlidingCfg.slotAngle) or 0,
+                scaleX = tonumber(stageSlidingCfg.slotScaleX) or 1,
+                scaleY = tonumber(stageSlidingCfg.slotScaleY) or 1,
+                preview = stagePreviewSlotIcon == true,
+            })
+        end
     end
 end
+
+-- Panel preview of the sliding list.  The real list opens on whatever stage the
+-- select screen had selected, so the preview used to start wherever the cursor
+-- had been left; here the cursor is always the FIRST slot, and the index/window
+-- are put back after the frame so the running list does not move.
+local function f_previewStageSliding()
+    -- Always rebuild when the list is empty: a previous visit to the real
+    -- stage screen may have left stageSlidingInitialized true while a style
+    -- switch (or motif restore) cleared the grid underneath.
+    if stageSlidingInitialized ~= true or #stageSlidingList == 0 or numberOfStageRows == 0 then
+        stageSlidingInitialized = false
+        -- ensure the engine tables the grid builder needs exist (panel may open
+        -- before the real stage screen has built them)
+        if type(main) == "table" then
+            if (type(main.t_selectableStages) ~= "table" or #main.t_selectableStages == 0)
+               and type(main.t_selStages) == "table" then
+                local built = {}
+                for i, st in pairs(main.t_selStages) do
+                    local n = tonumber(i)
+                    if n ~= nil and type(st) == "table" then built[#built + 1] = n end
+                end
+                table.sort(built)
+                if #built > 0 then main.t_selectableStages = built end
+            end
+            if (type(main.t_selectableStageSlots) ~= "table" or #main.t_selectableStageSlots == 0)
+               and type(main.t_selectableStages) == "table" then
+                local slots = {}
+                for _, ref in ipairs(main.t_selectableStages) do
+                    slots[#slots + 1] = {available = {ref}, slot = 1}
+                end
+                if #slots > 0 then main.t_selectableStageSlots = slots end
+            end
+        end
+        f_initStageSliding()
+    end
+    if stageSlidingInitialized ~= true or #stageSlidingList == 0 then
+        return false
+    end
+
+    local keepIndex = stageSlidingIndex
+    local keepView = stageSlidingView
+    local keepDir = stageSlidingDir
+    local keepTime = stageSlidingTime
+
+    stageSlidingIndex = 1
+    stageSlidingView = {top = 0, left = 0}
+    stageSlidingDir = {0, 0}
+    stageSlidingTime = 0
+    local x, y = f_slidingCellOf(stageSlidingIndex)
+    f_slidingSync(x, y)
+
+    -- the list is what the preview is for, so it is drawn in its own call: an
+    -- error in the name text below must not throw the whole frame away (the
+    -- panel would then paint the engine's stage block over it)
+    local drawn, err = false, nil
+    local okList, listErr = pcall(f_drawStageSliding)
+    if okList then
+        drawn = true
+        -- the engine prints the name in start.f_selectScreen; the panel paints
+        -- the select screen on its own, and the sliding cursor is the dense
+        -- list's, so it is passed in
+        local okName, nameErr = pcall(f_drawStageNameText, stageSlidingList[stageSlidingIndex])
+        if not okName then err = nameErr end
+    else
+        err = listErr
+    end
+
+    stageSlidingIndex = keepIndex
+    stageSlidingView = keepView
+    stageSlidingDir = keepDir
+    stageSlidingTime = keepTime
+    if err ~= nil then dbg("stage sliding preview failed: " .. tostring(err)) end
+    return drawn
+end
+rawset(_G, "_slidingPreviewFn", f_previewStageSliding)
 
 
 -- =====================================================================
@@ -15692,6 +17492,23 @@ local function f_drawStageCarousel()
             f_drawLogoAtRow(stageTrueY + n, rowY)
         end
     end
+
+    -- Animated stage cursor LAST so it sits in front of portraits and logos.
+    -- Uses the same sprite as the sliding stage list; position/nudge are the
+    -- new [Carousel] keys below.  The multi-stage marker rides with it: the
+    -- cursor is the grid centre, so those five [Carousel] slot rows are read
+    -- from there (and the preview reaches it even over the RANDOM cell).
+    local rowData = stageGrid[stageTrueY]
+    local col = math.min(stageTrueX, rowData and #rowData or 1)
+    local selX = baseX + offsetHor + (col - stageTrueX) * stageSpacingX
+    local selY = baseY + offsetVer
+    if CAR_CURSOR_SHOW ~= false then
+        local rsx, rsy = f_refScale()
+        f_drawStageSlidingCursor(
+            selX + (tonumber(CAR_CURSOR_POS_X) or 0) * rsx,
+            selY + (tonumber(CAR_CURSOR_POS_Y) or 0) * rsy)
+    end
+    f_drawStageSlotIcon(rowData and rowData[col] or nil, selX, selY)
 end
 
 -- =====================================================================
@@ -15792,9 +17609,11 @@ local function f_stageMenuSliding(cmd)
         f_moveStageSliding("right")
     end
 
+    local slotSelected, slotHandled = f_stageSlotStep()
     f_drawStageSliding()
 
-    if carouselSelectedStageNo ~= nil and f_confirmPressed(cmd) then
+    if carouselSelectedStageNo ~= nil
+        and (slotSelected or (not slotHandled and f_confirmPressed(cmd))) then
         return f_stageConfirm(cmd)
     end
     return false
@@ -15867,9 +17686,13 @@ function start.f_stageMenu(...)
     end
 
     f_syncStageListNo()
+    local slotSelected, slotHandled = f_stageSlotStep()
     f_drawStageCarousel()
 
-    if carouselSelectedStageNo ~= nil and f_confirmPressed(cmd) then
+    -- same rule as the engine's stage menu: a slot press owns the frame, and a
+    -- 'select' command that picked a member confirms right away
+    if carouselSelectedStageNo ~= nil
+        and (slotSelected or (not slotHandled and f_confirmPressed(cmd))) then
         return f_stageConfirm(cmd)
     end
 
@@ -15929,6 +17752,7 @@ end)
 --   When both label keys are missing (or commented out) the module stays out
 --   of the main menu entirely.
 local cfgMenu = {dirty = {}, removed = {}, old = {}, items = {}, byName = {}, rowByKey = {}, groupOf = {}}
+rawset(_G, "cfgMenu", cfgMenu)
 
 -- One row per editable line of system.def.
 --   k = def key as the reader stores it (lowercase)
@@ -15967,6 +17791,8 @@ f_cfgRows({
     {k = "stage.portrait.offset", n = "stage.portrait.offset", t = "list", d = "-121, -141", h = "thumbnail offset; shifts the native portrait and its clip"},
     {k = "stage.portrait.scale",  n = "stage.portrait.scale",  t = "list", d = "0.25, 0.25", h = "thumbnail scale"},
     {k = "stage.portrait.layerno", n = "stage.portrait.layerno", t = "num", d = "2", s = 1, lo = 0, hi = 2, base = 0, h = "thumbnail layer"},
+    {k = "stage.portrait.slot.anim", n = "stage.portrait.slot.anim", t = "num", d = nil, base = 156, s = 1, lo = -1, h = "multi-stage slot icon: anim"},
+    {k = "stage.portrait.slot.spr", n = "stage.portrait.slot.spr", t = "list", d = nil, h = "multi-stage slot icon: group, number"},
 
 })
 f_cfgRows({
@@ -16006,9 +17832,9 @@ f_cfgRows({
     {k = "include_random_stage", n = "INCLUDE_RANDOM_STAGE", t = "bool", d = "true",  h = "show a Random Stage cell"},
     {k = "random_stage_marker",  n = "RANDOM_STAGE_MARKER",  t = "num",  d = "-1", base = -1, s = 1, h = "internal marker for that cell"},
     {k = "random_stage_own_row", n = "RANDOM_STAGE_OWN_ROW", t = "bool", d = "true", h = "true = own row, false = first cell"},
-    {k = "stage_random_scale",    n = "STAGE_RANDOM_SCALE",    t = "num", d = "1", s = 0.1, lo = 0.01, hi = 100, base = 1, h = "RANDOM cell picture: scale"},
-    {k = "stage_random_offset_x", n = "STAGE_RANDOM_OFFSET_X", t = "num", d = "0", s = 1, lo = -2000, hi = 2000, base = 0, h = "RANDOM cell picture: X position"},
-    {k = "stage_random_offset_y", n = "STAGE_RANDOM_OFFSET_Y", t = "num", d = "0", s = 1, lo = -2000, hi = 2000, base = 0, h = "RANDOM cell picture: Y position"},
+    {k = "stage_random_scale",    n = "STAGE_RANDOM_SCALE",    t = "num", d = "0.25", s = 0.1, lo = 0.01, hi = 100, base = 1, h = "RANDOM cell picture: scale"},
+    {k = "stage_random_offset_x", n = "STAGE_RANDOM_OFFSET_X", t = "num", d = "0", s = 1, lo = -2000, hi = 2000, base = 0, h = "RANDOM cell picture: X offset"},
+    {k = "stage_random_offset_y", n = "STAGE_RANDOM_OFFSET_Y", t = "num", d = "0", s = 1, lo = -2000, hi = 2000, base = 0, h = "RANDOM cell picture: Y offset"},
 
 })
 f_cfgRows({
@@ -16789,14 +18615,33 @@ end
 -- forces the stage selection in start.lua -- a select-screen-only side effect.
 -- style picks which list is painted: "sliding" or anything else (carousel).
 local function f_previewStageCarousel(style)
-    if motif == nil or motif.select_info == nil or motif.select_info.stage == nil then return false end
+    if motif == nil or motif.select_info == nil or motif.select_info.stage == nil then
+        return false
+    end
 
     local sliding = (string.lower(tostring(style or "")) == "sliding")
+    -- The panel calls stageCarouselConfig.applyOverrides() after every edit.
+    -- That is the single place that reloads/merges config and invalidates the
+    -- live motif/cache.  Re-reading the file here would discard pending
+    -- in-memory overrides immediately before painting the preview.
+     carouselStageAppliedMotif = nil
+    stageCarouselBasePos = nil
     SC.f_applyCarouselStageSettings()
+    stagePreviewSlotIcon = true
+    stagePreviewStyle = sliding and "sliding" or "carousel"
 
     local stg = motif.select_info.stage
     local art = stg.portrait
-    local keep = {pos = stg.pos}
+    local originalPortrait = stageMotifOriginal and stageMotifOriginal.portrait
+    local originalRandom = type(originalPortrait) == "table" and originalPortrait.random or nil
+    local originalSlot = type(originalPortrait) == "table" and originalPortrait.slot or nil
+    local keep = {
+        pos = stg.pos,
+        randomAnim = type(art) == "table" and art.random and art.random.AnimData
+            or (type(originalRandom) == "table" and originalRandom.AnimData),
+        slotAnim = type(art) == "table" and art.slot and art.slot.AnimData
+            or (type(originalSlot) == "table" and originalSlot.AnimData),
+    }
     if type(art) == "table" then
         keep.artPos = art.pos
         if type(art.bg) == "table" then
@@ -16808,15 +18653,9 @@ local function f_previewStageCarousel(style)
     local drawn = false
     local ok, err = pcall(function()
         if sliding then
-            if stageSlidingInitialized ~= true then
-                SC.f_initStageSliding()
-            end
-            if stageSlidingInitialized ~= true then return end
-            SC.f_drawStageSliding()
-            -- the engine prints the name in start.f_selectScreen; the panel
-            -- paints the select screen on its own, and the sliding cursor is
-            -- the dense list's, so it is passed in
-            SC.f_drawStageNameText(stageSlidingList[stageSlidingIndex])
+            local _spf = rawget(_G, "_slidingPreviewFn")
+            local okCall, r = pcall(_spf)
+            if not (okCall and r) then return end
             drawn = true
             return
         end
@@ -16837,15 +18676,24 @@ local function f_previewStageCarousel(style)
             stageCarouselInitialized = true
         end
         SC.f_drawStageCarousel()
-        -- the engine prints the name in start.f_selectScreen; the panel paints
-        -- the select screen on its own, so the preview prints it too
-        SC.f_drawStageNameText()
         drawn = true
+        -- the engine prints the name in start.f_selectScreen; the panel paints
+        -- the select screen on its own, so the preview prints it too.  Its own
+        -- pcall: a name error must not hand the frame to the native block
+        pcall(SC.f_drawStageNameText)
     end)
 
+    stagePreviewSlotIcon = false
+    stagePreviewStyle = nil
     stg.pos = keep.pos
     if type(art) == "table" then
         art.pos = keep.artPos
+        if type(art.random) == "table" and keep.randomAnim ~= nil then
+            art.random.AnimData = keep.randomAnim
+        end
+        if type(art.slot) == "table" and keep.slotAnim ~= nil then
+            art.slot.AnimData = keep.slotAnim
+        end
         if type(art.bg) == "table" then
             art.bg.pos = keep.bgPos
             art.bg.AnimData = keep.bgAnim
@@ -16955,6 +18803,15 @@ stageCarouselConfig = {
     -- draw the engine's own stage block with the screenpack's motif values
     previewNative = function(drawFn, customStyle)
         return f_previewNativeStage(drawFn, customStyle)
+    end,
+    -- the multi-stage icon of that same block, painted by the panel's preview
+    previewNativeSlot = function()
+        local _fn = rawget(_G, "_nativeSlotIconFn")
+        local okN, errN = pcall(_fn)
+        if not okN then
+            error(errN)
+        end
+        return errN
     end,
     -- the screenpack's own number for a [Native stage] key the def has not
     -- overridden yet (the panel prints it instead of a shipped default)
